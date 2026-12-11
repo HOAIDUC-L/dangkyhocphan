@@ -2,9 +2,9 @@ package com.course.server.session;
 
 import com.course.common.dto.ClientSessionDto;
 import com.course.common.model.Role;
-import com.course.common.protocol.Action;
 import com.course.common.protocol.Response;
 
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -14,7 +14,7 @@ import java.util.logging.Level;
 import java.util.logging.Logger;
 
 /**
- * Thread-safe manager for all active client sessions.
+ * Thread-safe manager for all active client sessions on this Server Node.
  */
 public class SessionManager {
     private static final Logger LOGGER = Logger.getLogger(SessionManager.class.getName());
@@ -70,7 +70,6 @@ public class SessionManager {
                 LOGGER.warning("Single-session violation: " + studentId + " is already logged in on session " + existingSessionId);
                 return false;
             } else {
-                // Stale or disconnected entry, cleanup
                 studentToSessionMap.remove(studentId);
             }
         }
@@ -83,6 +82,8 @@ public class SessionManager {
             currentSession.setFullName(fullName);
             currentSession.setRole(role);
             currentSession.setStatus("ONLINE");
+            currentSession.setLogoutTime(null);
+            currentSession.resetDisconnectNotifiedForLogin();
             studentToSessionMap.put(studentId, sessionId);
             LOGGER.info(String.format("Session %s authenticated as %s (%s, %s)", sessionId, studentId, username, role));
             return true;
@@ -92,46 +93,68 @@ public class SessionManager {
 
     /**
      * Unbinds user on explicit LOGOUT without closing socket.
+     * Clears Role so subsequent requests on the same socket require re-authentication.
      */
     public synchronized void unbindUser(String sessionId) {
         ClientSession session = sessions.get(sessionId);
         if (session != null && session.getStudentId() != null) {
-            studentToSessionMap.remove(session.getStudentId());
-            LOGGER.info(String.format("Session %s logged out student %s", sessionId, session.getStudentId()));
+            String studentId = session.getStudentId();
+            studentToSessionMap.remove(studentId, sessionId);
+            LOGGER.info(String.format("Session %s logged out student %s", sessionId, studentId));
+            session.setRole(null);
             session.setStatus("LOGOUT");
-            session.setLogoutTime(java.time.LocalDateTime.now());
+            session.setLogoutTime(LocalDateTime.now());
+            notifyDisconnectListenerOnce(session);
         }
     }
 
     /**
      * Handles client disconnect/exit. Retains session in the session list
-     * with status updated (e.g. DISCONNECTED) so it is not lost.
+     * with status updated (e.g. DISCONNECTED) without overwriting terminal states like KICKED or LOGOUT.
      */
     public void removeSession(String sessionId) {
         disconnectSession(sessionId, "DISCONNECTED");
     }
 
-    public void disconnectSession(String sessionId, String status) {
+    public synchronized void disconnectSession(String sessionId, String status) {
         if (sessionId == null) {
             return;
         }
         ClientSession session = sessions.get(sessionId);
         if (session != null) {
-            session.setStatus(status != null ? status : "DISCONNECTED");
-            session.setLogoutTime(java.time.LocalDateTime.now());
-            session.close();
+            String targetStatus = status != null ? status : "DISCONNECTED";
+            String currentStatus = session.getStatus();
+
+            // Preserve terminal status (KICKED / LOGOUT) if cleanup calls DISCONNECTED later
+            boolean isCurrentlyOnline = "ONLINE".equalsIgnoreCase(currentStatus);
+            boolean isSpecificTerminal = "KICKED".equalsIgnoreCase(targetStatus) || "LOGOUT".equalsIgnoreCase(targetStatus);
+            if (isCurrentlyOnline || isSpecificTerminal) {
+                session.setStatus(targetStatus);
+                if (session.getLogoutTime() == null) {
+                    session.setLogoutTime(LocalDateTime.now());
+                }
+            }
+
             if (session.getStudentId() != null) {
                 studentToSessionMap.remove(session.getStudentId(), sessionId);
             }
-            if (onDisconnectListener != null) {
-                try {
-                    onDisconnectListener.accept(session);
-                } catch (Exception e) {
-                    LOGGER.log(Level.WARNING, "Error in disconnect listener callback", e);
-                }
-            }
+            session.setRole(null);
+            session.close();
+
+            notifyDisconnectListenerOnce(session);
+
             LOGGER.info(String.format("Session %s disconnected (Status: %s, Total sessions: %d, Online: %d)",
                     sessionId, session.getStatus(), sessions.size(), getOnlineCount()));
+        }
+    }
+
+    private void notifyDisconnectListenerOnce(ClientSession session) {
+        if (onDisconnectListener != null && session.markDisconnectNotified()) {
+            try {
+                onDisconnectListener.accept(session);
+            } catch (Exception e) {
+                LOGGER.log(Level.WARNING, "Error in disconnect listener callback", e);
+            }
         }
     }
 
@@ -208,8 +231,12 @@ public class SessionManager {
 
     /**
      * Kicks a student by studentId or sessionId with FORCE_LOGOUT notification.
+     * Marks status as KICKED before closing the socket so cleanup preserves KICKED status.
      */
     public boolean kickSession(String identifier, String reason) {
+        if (identifier == null || identifier.isBlank()) {
+            return false;
+        }
         ClientSession target = null;
         if (sessions.containsKey(identifier)) {
             target = sessions.get(identifier);
@@ -221,7 +248,6 @@ public class SessionManager {
             String message = (reason != null && !reason.isBlank()) ? reason : "Bạn đã bị quản trị viên ngắt kết nối khỏi hệ thống.";
             LOGGER.info("Admin kicking session " + target.getSessionId() + " (User: " + target.getStudentId() + ")");
             target.sendResponse(Response.forceLogout(message));
-            target.close();
             disconnectSession(target.getSessionId(), "KICKED");
             return true;
         }
@@ -279,9 +305,10 @@ public class SessionManager {
         for (ClientSession session : sessions.values()) {
             if (session.isOnline()) {
                 session.sendResponse(shutdownMsg);
-                session.close();
                 session.setStatus("DISCONNECTED");
-                session.setLogoutTime(java.time.LocalDateTime.now());
+                session.setLogoutTime(LocalDateTime.now());
+                session.setRole(null);
+                session.close();
             }
         }
         studentToSessionMap.clear();

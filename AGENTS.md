@@ -10,7 +10,7 @@
 
 ## Architectural Invariants
 
-- Do not introduce Spring Boot, Hibernate, JPA, or RMI. The server uses Java TCP sockets, JDBC, and PostgreSQL; the UI uses Swing.
+- Do not introduce Spring Boot, Hibernate, or JPA. The server uses Java TCP sockets (with optional TLS/SSL) for student communication and Java RMI (`java.rmi`) for remote administration and inter-node cluster RPC; persistence uses JDBC and PostgreSQL; the UI uses Swing (FlatLaf).
 - The server is authoritative for authentication, authorization, enrollment rules, and available course slots.
 - TCP messages are UTF-8 JSON objects framed by one newline. Preserve request/response correlation and existing action/error-code contracts when changing protocol behavior.
 - Use prepared statements for database values. Keep enrollment and slot updates transactional, preserving row-locking and slot-count invariants.

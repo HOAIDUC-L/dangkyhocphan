@@ -1,15 +1,10 @@
 -- =============================================================================
 -- COURSE REGISTRATION SYSTEM - DATABASE SCHEMA
--- MySQL / MariaDB (XAMPP)
+-- PostgreSQL 14+
 -- =============================================================================
 
 -- Drop tables if exists (clean setup order honoring foreign keys)
-SET FOREIGN_KEY_CHECKS = 0;
-DROP TABLE IF EXISTS session_logs;
-DROP TABLE IF EXISTS enrollments;
-DROP TABLE IF EXISTS courses;
-DROP TABLE IF EXISTS users;
-SET FOREIGN_KEY_CHECKS = 1;
+DROP TABLE IF EXISTS session_logs, enrollments, courses, users, system_settings CASCADE;
 
 -- -----------------------------------------------------------------------------
 -- 1. Table: users
@@ -23,11 +18,11 @@ CREATE TABLE users (
     full_name   VARCHAR(100) NOT NULL,
     class_name  VARCHAR(50),
     role        VARCHAR(20)  NOT NULL DEFAULT 'STUDENT',
-    is_active   TINYINT(1)   NOT NULL DEFAULT 1,
+    is_active   BOOLEAN      NOT NULL DEFAULT TRUE,
     created_at  TIMESTAMP    DEFAULT CURRENT_TIMESTAMP,
 
     CONSTRAINT chk_users_role CHECK (role IN ('STUDENT', 'ADMIN'))
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+);
 
 -- -----------------------------------------------------------------------------
 -- 2. Table: courses
@@ -59,7 +54,7 @@ CREATE TABLE courses (
     CONSTRAINT chk_courses_max_slots CHECK (max_slots > 0),
     CONSTRAINT chk_courses_remaining_slots CHECK (remaining_slots >= 0 AND remaining_slots <= max_slots),
     CONSTRAINT chk_courses_credits CHECK (credits > 0 AND credits <= 10)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+);
 
 -- -----------------------------------------------------------------------------
 -- 3. Table: enrollments
@@ -68,7 +63,7 @@ CREATE TABLE courses (
 -- UNIQUE(student_id, course_id) prevents registering the same course twice.
 -- -----------------------------------------------------------------------------
 CREATE TABLE enrollments (
-    enrollment_id   BIGINT AUTO_INCREMENT PRIMARY KEY,
+    enrollment_id   BIGSERIAL   PRIMARY KEY,
     student_id      VARCHAR(20) NOT NULL,
     course_id       VARCHAR(30) NOT NULL,
     registered_at   TIMESTAMP   DEFAULT CURRENT_TIMESTAMP,
@@ -76,15 +71,16 @@ CREATE TABLE enrollments (
     CONSTRAINT uq_student_course UNIQUE (student_id, course_id),
     CONSTRAINT fk_enrollment_student FOREIGN KEY (student_id) REFERENCES users(student_id) ON DELETE RESTRICT,
     CONSTRAINT fk_enrollment_course FOREIGN KEY (course_id) REFERENCES courses(course_id) ON DELETE RESTRICT
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+);
 
 -- -----------------------------------------------------------------------------
 -- 4. Table: session_logs
 -- Audit log of client connections and authentication sessions.
 -- -----------------------------------------------------------------------------
 CREATE TABLE session_logs (
-    session_id      BIGINT AUTO_INCREMENT PRIMARY KEY,
+    session_id      BIGSERIAL   PRIMARY KEY,
     student_id      VARCHAR(20),
+    node_name       VARCHAR(64),
     client_ip       VARCHAR(45),
     client_port     INT,
     login_time      TIMESTAMP   DEFAULT CURRENT_TIMESTAMP,
@@ -93,13 +89,24 @@ CREATE TABLE session_logs (
 
     CONSTRAINT fk_session_student FOREIGN KEY (student_id) REFERENCES users(student_id) ON DELETE SET NULL,
     CONSTRAINT chk_session_status CHECK (status IN ('ONLINE', 'LOGOUT', 'KICKED', 'DISCONNECTED'))
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+);
 
 -- -----------------------------------------------------------------------------
--- 5. Performance Indexes
+-- 5. Table: system_settings
+-- Cluster-wide configuration flags (registration window, credit bounds).
+-- -----------------------------------------------------------------------------
+CREATE TABLE system_settings (
+    setting_key     VARCHAR(64)  PRIMARY KEY,
+    setting_value   VARCHAR(255) NOT NULL,
+    updated_at      TIMESTAMP    DEFAULT CURRENT_TIMESTAMP
+);
+
+-- -----------------------------------------------------------------------------
+-- 6. Performance Indexes
 -- -----------------------------------------------------------------------------
 CREATE INDEX idx_enrollments_student  ON enrollments(student_id);
 CREATE INDEX idx_enrollments_course   ON enrollments(course_id);
 CREATE INDEX idx_courses_subject      ON courses(subject_code);
 CREATE INDEX idx_courses_schedule     ON courses(day_of_week, start_period, end_period);
 CREATE INDEX idx_session_logs_student ON session_logs(student_id);
+CREATE INDEX idx_session_logs_login_time ON session_logs(login_time DESC);

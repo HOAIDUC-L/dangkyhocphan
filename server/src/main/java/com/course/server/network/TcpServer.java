@@ -1,9 +1,11 @@
 package com.course.server.network;
 
+import com.course.common.util.TlsUtil;
 import com.course.server.config.ServerConfig;
 import com.course.server.session.ClientSession;
 import com.course.server.session.SessionManager;
 
+import javax.net.ssl.SSLServerSocketFactory;
 import java.io.IOException;
 import java.net.ServerSocket;
 import java.net.Socket;
@@ -17,7 +19,7 @@ import java.util.logging.Level;
 import java.util.logging.Logger;
 
 /**
- * Core TCP Server managing ServerSocket, thread pool, accept loop, and heartbeat watchdog.
+ * Core TCP Server managing ServerSocket (plain or TLS), thread pool, accept loop, and heartbeat watchdog.
  */
 public class TcpServer {
     private static final Logger LOGGER = Logger.getLogger(TcpServer.class.getName());
@@ -25,6 +27,9 @@ public class TcpServer {
     private final int port;
     private final int maxClients;
     private final long heartbeatTimeoutMs;
+    private final boolean tlsEnabled;
+    private final String keystorePath;
+    private final String keystorePassword;
 
     private ServerSocket serverSocket;
     private ExecutorService clientThreadPool;
@@ -35,14 +40,29 @@ public class TcpServer {
     private LocalDateTime startedAt;
 
     public TcpServer(int port, int maxClients, long heartbeatTimeoutMs) {
+        this(port, maxClients, heartbeatTimeoutMs, false, null, null);
+    }
+
+    public TcpServer(int port, int maxClients, long heartbeatTimeoutMs,
+                     boolean tlsEnabled, String keystorePath, String keystorePassword) {
         this.port = port;
         this.maxClients = maxClients;
         this.heartbeatTimeoutMs = heartbeatTimeoutMs;
+        this.tlsEnabled = tlsEnabled;
+        this.keystorePath = keystorePath;
+        this.keystorePassword = keystorePassword;
     }
 
     public static TcpServer createDefault() {
         ServerConfig config = ServerConfig.getInstance();
-        return new TcpServer(config.getServerPort(), config.getServerMaxClients(), config.getHeartbeatTimeoutMs());
+        return new TcpServer(
+                config.getServerPort(),
+                config.getServerMaxClients(),
+                config.getHeartbeatTimeoutMs(),
+                config.isTlsEnabled(),
+                config.getTlsKeystorePath(),
+                config.getTlsKeystorePassword()
+        );
     }
 
     public synchronized void start() throws IOException {
@@ -51,16 +71,27 @@ public class TcpServer {
             return;
         }
 
-        this.serverSocket = new ServerSocket(port);
+        if (tlsEnabled) {
+            try {
+                SSLServerSocketFactory ssf = TlsUtil.createServerSocketFactory(keystorePath, keystorePassword);
+                this.serverSocket = ssf.createServerSocket(port);
+                LOGGER.info("TLS/SSL enabled on TCP ServerSocket.");
+            } catch (Exception e) {
+                throw new IOException("Failed to initialize TLS ServerSocket: " + e.getMessage(), e);
+            }
+        } else {
+            this.serverSocket = new ServerSocket(port);
+        }
+
         this.clientThreadPool = Executors.newFixedThreadPool(maxClients);
         this.watchdogScheduler = Executors.newSingleThreadScheduledExecutor();
         this.running = true;
         this.startedAt = LocalDateTime.now();
 
-        LOGGER.info(String.format("=================================================="));
-        LOGGER.info(String.format("  TCP Server started successfully on port %d", port));
+        LOGGER.info("==================================================");
+        LOGGER.info(String.format("  TCP Server started successfully on port %d (%s)", port, tlsEnabled ? "TLS" : "PLAIN"));
         LOGGER.info(String.format("  Max concurrent clients: %d", maxClients));
-        LOGGER.info(String.format("=================================================="));
+        LOGGER.info("==================================================");
 
         // Start accept loop
         this.acceptThread = new Thread(this::acceptLoop, "TcpServer-AcceptLoop");
@@ -81,7 +112,6 @@ public class TcpServer {
         while (running && !serverSocket.isClosed()) {
             try {
                 Socket clientSocket = serverSocket.accept();
-                // Configure socket parameters
                 clientSocket.setKeepAlive(true);
                 clientSocket.setTcpNoDelay(true);
 
@@ -111,7 +141,6 @@ public class TcpServer {
                 if (session.isTimedOut(heartbeatTimeoutMs)) {
                     LOGGER.warning(String.format("Session %s (User: %s) heartbeat timed out (> %d ms). Evicting.",
                             session.getSessionId(), session.getStudentId(), heartbeatTimeoutMs));
-                    session.close();
                     SessionManager.getInstance().disconnectSession(session.getSessionId(), "DISCONNECTED");
                 }
             }
@@ -127,7 +156,6 @@ public class TcpServer {
         LOGGER.info("Stopping TCP Server on port " + port + "...");
         this.running = false;
 
-        // 1. Close ServerSocket so accept loop terminates
         try {
             if (serverSocket != null && !serverSocket.isClosed()) {
                 serverSocket.close();
@@ -136,15 +164,12 @@ public class TcpServer {
             LOGGER.log(Level.WARNING, "Error closing ServerSocket", e);
         }
 
-        // 2. Disconnect all active client sessions with message
         SessionManager.getInstance().closeAllSessions();
 
-        // 3. Stop watchdog
         if (watchdogScheduler != null) {
             watchdogScheduler.shutdownNow();
         }
 
-        // 4. Shutdown client thread pool
         if (clientThreadPool != null) {
             clientThreadPool.shutdown();
             try {
@@ -157,7 +182,6 @@ public class TcpServer {
             }
         }
 
-        // 5. Stop PostgreSQL LISTEN/NOTIFY listener
         try {
             PostgresNotificationListener.getInstance().stop();
         } catch (Exception e) {
@@ -173,6 +197,10 @@ public class TcpServer {
 
     public int getPort() {
         return port;
+    }
+
+    public boolean isTlsEnabled() {
+        return tlsEnabled;
     }
 
     public LocalDateTime getStartedAt() {

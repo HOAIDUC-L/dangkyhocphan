@@ -42,14 +42,13 @@ public class ScheduleMatrixPanel extends JPanel {
     public ScheduleMatrixPanel() {
         setLayout(new BorderLayout(10, 10));
         setBorder(new EmptyBorder(12, 12, 12, 12));
-        setBackground(UiUtil.COLOR_BG);
 
         // Top title
         JPanel titlePanel = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 4));
         titlePanel.setOpaque(false);
-        JLabel lblTitle = new JLabel("📅 Thời Khóa Biểu Tuần (Ma trận 10 Tiết x 7 Ngày)");
+        JLabel lblTitle = new JLabel("Thời Khóa Biểu Tuần (Ma trận 10 Tiết x 7 Ngày)");
         lblTitle.setFont(UiUtil.HEADER_FONT);
-        lblTitle.setForeground(UiUtil.COLOR_NAVY);
+        lblTitle.setForeground(UiUtil.getHeadingColor());
         titlePanel.add(lblTitle);
         add(titlePanel, BorderLayout.NORTH);
 
@@ -84,21 +83,18 @@ public class ScheduleMatrixPanel extends JPanel {
         tableSchedule.setRowHeight(62);
         tableSchedule.getTableHeader().setFont(UiUtil.TITLE_FONT);
         tableSchedule.getTableHeader().setPreferredSize(new Dimension(100, 38));
-        tableSchedule.getTableHeader().setBackground(new Color(241, 245, 249));
-        tableSchedule.getTableHeader().setForeground(UiUtil.COLOR_NAVY);
         tableSchedule.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
         tableSchedule.setCellSelectionEnabled(false);
-        tableSchedule.setGridColor(UiUtil.COLOR_CARD_BORDER);
+        tableSchedule.setGridColor(UiUtil.getBorderColor());
 
         // Column 0 renderer (Periods)
         DefaultTableCellRenderer periodRenderer = new DefaultTableCellRenderer() {
-            private final Color periodBg = new Color(248, 250, 252);
             @Override
             public Component getTableCellRendererComponent(JTable table, Object value, boolean isSelected, boolean hasFocus, int row, int column) {
                 Component c = super.getTableCellRendererComponent(table, value, isSelected, hasFocus, row, column);
                 setHorizontalAlignment(SwingConstants.CENTER);
                 if (!isSelected) {
-                    c.setBackground(periodBg);
+                    c.setBackground(UiUtil.isDarkMode() ? new Color(43, 45, 48) : new Color(248, 250, 252));
                 }
                 return c;
             }
@@ -175,7 +171,7 @@ public class ScheduleMatrixPanel extends JPanel {
                 setText(cellHtml);
 
                 String tooltipHtml = String.format(
-                        "<html><div style='padding:4px; font-family:Segoe UI;'>" +
+                        "<html><div style='padding:4px; font-family:SansSerif;'>" +
                         "<b style='font-size:12px; color:#0F2B5C;'>%s</b> (%s)<br>" +
                         "<b>Mã lớp học phần:</b> %s<br>" +
                         "<b>Số tín chỉ:</b> %d TC<br>" +
@@ -190,7 +186,7 @@ public class ScheduleMatrixPanel extends JPanel {
                 setToolTipText(tooltipHtml);
             } else {
                 if (!isSelected) {
-                    c.setBackground(Color.WHITE);
+                    c.setBackground(UiUtil.isDarkMode() ? new Color(36, 38, 42) : Color.WHITE);
                 }
                 setText("");
                 setToolTipText(null);

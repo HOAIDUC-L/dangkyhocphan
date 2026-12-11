@@ -10,8 +10,8 @@ import com.course.common.protocol.Action;
 import com.course.common.protocol.ErrorCode;
 import com.course.common.protocol.Request;
 import com.course.common.protocol.Response;
-import com.fasterxml.jackson.core.type.TypeReference;
 import com.course.common.util.JsonUtil;
+import com.fasterxml.jackson.core.type.TypeReference;
 
 import java.io.IOException;
 import java.util.Collections;
@@ -21,7 +21,7 @@ import java.util.logging.Logger;
 
 /**
  * High-level business facade for the Client Swing GUI.
- * Translates UI intents into TCP Socket requests.
+ * Translates UI intents into TCP Socket requests and supports mid-session Auto Failover.
  */
 public class ClientService {
     private static final Logger LOGGER = Logger.getLogger(ClientService.class.getName());
@@ -31,12 +31,15 @@ public class ClientService {
     private final ClientState clientState;
     private final long timeoutMs;
 
+    // Transient credentials kept strictly in memory for automatic failover reconnect
+    private volatile String lastUsername;
+    private volatile String lastPassword;
+
     private ClientService() {
         this.socketManager = ClientSocketManager.getInstance();
         this.clientState = ClientState.getInstance();
         this.timeoutMs = ClientConfig.getInstance().getRequestTimeoutMs();
 
-        // Listen for realtime push updates
         this.socketManager.addPushListener(new ServerPushListener() {
             @Override
             public void onCourseUpdated(String courseId, int remainingSlots) {
@@ -45,6 +48,7 @@ public class ClientService {
 
             @Override
             public void onForceLogout(String message) {
+                clearCredentials();
                 clientState.clear();
             }
 
@@ -66,6 +70,11 @@ public class ClientService {
         }
     }
 
+    private void clearCredentials() {
+        this.lastUsername = null;
+        this.lastPassword = null;
+    }
+
     public Response login(String username, String password) {
         try {
             ensureConnected();
@@ -80,15 +89,39 @@ public class ClientService {
         Response response = socketManager.sendRequest(request, timeoutMs);
 
         if (response.isSuccess()) {
+            this.lastUsername = username;
+            this.lastPassword = password;
             LoginResponseDto user = response.getDataAs(LoginResponseDto.class);
             clientState.setCurrentUser(user);
         }
         return response;
     }
 
+    /**
+     * Attempts seamless Auto Failover to a backup cluster port using cached in-memory credentials.
+     */
+    public boolean attemptFailoverReconnect(String host, int backupPort) {
+        if (lastUsername == null || lastPassword == null) {
+            return false;
+        }
+        try {
+            socketManager.disconnect();
+            ClientConfig config = ClientConfig.getInstance();
+            config.setServerHost(host);
+            config.setServerPort(backupPort);
+            Response resp = login(lastUsername, lastPassword);
+            return resp != null && resp.isSuccess();
+        } catch (Exception e) {
+            LOGGER.log(Level.WARNING, "Auto failover reconnect failed to " + host + ":" + backupPort, e);
+            return false;
+        }
+    }
+
     public Response logout() {
+        clearCredentials();
         if (!socketManager.isConnected() || !clientState.isLoggedIn()) {
             clientState.clear();
+            socketManager.disconnect();
             return Response.success(Action.LOGOUT_RESPONSE, null, "Đã đăng xuất.");
         }
 
@@ -97,6 +130,37 @@ public class ClientService {
         clientState.clear();
         socketManager.disconnect();
         return response;
+    }
+
+    public Response changePassword(String oldPassword, String newPassword) {
+        try {
+            ensureConnected();
+            ChangePasswordRequestDto dto = new ChangePasswordRequestDto(oldPassword, newPassword);
+            Request request = Request.of(Action.CHANGE_PASSWORD, dto);
+            Response response = socketManager.sendRequest(request, timeoutMs);
+            if (response != null && response.isSuccess()) {
+                this.lastPassword = newPassword;
+            }
+            return response;
+        } catch (Exception e) {
+            LOGGER.log(Level.WARNING, "Error changing password", e);
+            return Response.error(Action.CHANGE_PASSWORD_RESPONSE, null, ErrorCode.SERVER_ERROR,
+                    "Lỗi gửi yêu cầu đổi mật khẩu: " + e.getMessage());
+        }
+    }
+
+    public RegistrationStatusDto getRegistrationStatus() {
+        try {
+            ensureConnected();
+            Request request = Request.of(Action.GET_REGISTRATION_STATUS, null);
+            Response response = socketManager.sendRequest(request, timeoutMs);
+            if (response != null && response.isSuccess() && response.getData() != null) {
+                return response.getDataAs(RegistrationStatusDto.class);
+            }
+        } catch (Exception e) {
+            LOGGER.log(Level.FINE, "Could not fetch registration status: " + e.getMessage());
+        }
+        return new RegistrationStatusDto(true, "Hệ thống đang mở đợt đăng ký học phần.");
     }
 
     public List<Course> getCourses() {
@@ -156,13 +220,7 @@ public class ClientService {
             ensureConnected();
             RegisterCourseRequestDto dto = new RegisterCourseRequestDto(courseId);
             Request request = Request.of(Action.REGISTER_COURSE, dto);
-            Response response = socketManager.sendRequest(request, timeoutMs);
-
-            if (response.isSuccess()) {
-                // Refresh my enrollments after successful registration
-                getMyEnrollments();
-            }
-            return response;
+            return socketManager.sendRequest(request, timeoutMs);
         } catch (Exception e) {
             LOGGER.log(Level.SEVERE, "Error registering course " + courseId, e);
             return Response.error(Action.REGISTER_COURSE_RESPONSE, null, ErrorCode.SERVER_ERROR,
@@ -175,13 +233,7 @@ public class ClientService {
             ensureConnected();
             CancelCourseRequestDto dto = new CancelCourseRequestDto(courseId);
             Request request = Request.of(Action.CANCEL_COURSE, dto);
-            Response response = socketManager.sendRequest(request, timeoutMs);
-
-            if (response.isSuccess()) {
-                // Refresh my enrollments after cancellation
-                getMyEnrollments();
-            }
-            return response;
+            return socketManager.sendRequest(request, timeoutMs);
         } catch (Exception e) {
             LOGGER.log(Level.SEVERE, "Error cancelling course " + courseId, e);
             return Response.error(Action.CANCEL_COURSE_RESPONSE, null, ErrorCode.SERVER_ERROR,

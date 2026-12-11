@@ -1,13 +1,18 @@
 package com.course.client.network;
 
 import com.course.client.config.ClientConfig;
+import com.course.common.dto.AnnouncementDto;
 import com.course.common.dto.CourseUpdatedPushDto;
+import com.course.common.dto.RegistrationStatusDto;
 import com.course.common.protocol.Action;
 import com.course.common.protocol.ErrorCode;
 import com.course.common.protocol.Request;
 import com.course.common.protocol.Response;
 import com.course.common.util.JsonUtil;
+import com.course.common.util.TlsUtil;
 
+import javax.net.ssl.SSLSocket;
+import javax.net.ssl.SSLSocketFactory;
 import java.io.*;
 import java.net.InetSocketAddress;
 import java.net.Socket;
@@ -20,9 +25,7 @@ import java.util.logging.Level;
 import java.util.logging.Logger;
 
 /**
- * Manages the TCP Socket connection to the Server.
- * Implements a Dedicated Reader Thread for server push handling
- * and CompletableFuture correlation for asynchronous/synchronous request-response matching.
+ * Manages the TCP Socket connection (plain or TLS) to the Server.
  */
 public class ClientSocketManager {
     private static final Logger LOGGER = Logger.getLogger(ClientSocketManager.class.getName());
@@ -35,11 +38,10 @@ public class ClientSocketManager {
     private Thread readerThread;
     private ScheduledExecutorService heartbeatScheduler;
     private volatile boolean running = false;
+    private volatile String connectedHost;
+    private volatile int connectedPort = -1;
 
-    // RequestId -> CompletableFuture for synchronous/asynchronous waiting
     private final Map<String, CompletableFuture<Response>> pendingRequests = new ConcurrentHashMap<>();
-
-    // Push event listeners
     private final List<ServerPushListener> pushListeners = new CopyOnWriteArrayList<>();
 
     private ClientSocketManager() {
@@ -60,31 +62,52 @@ public class ClientSocketManager {
     }
 
     /**
-     * Connects to the server.
+     * Connects to the server (plain TCP or TLS/SSL depending on ClientConfig).
      */
     public synchronized void connect(String host, int port) throws IOException {
         if (isConnected()) {
             return;
         }
 
-        LOGGER.info(String.format("Connecting to server at %s:%d...", host, port));
-        this.socket = new Socket();
-        this.socket.connect(new InetSocketAddress(host, port), 5000);
+        ClientConfig config = ClientConfig.getInstance();
+        LOGGER.info(String.format("Connecting to server at %s:%d (TLS=%s)...", host, port, config.isTlsEnabled()));
+
+        if (config.isTlsEnabled()) {
+            try {
+                SSLSocketFactory ssf = TlsUtil.createClientSocketFactory(
+                        config.getTlsTruststorePath(),
+                        config.getTlsTruststorePassword(),
+                        config.isTlsTrustAllDev()
+                );
+                SSLSocket sslSocket = (SSLSocket) ssf.createSocket();
+                sslSocket.connect(new InetSocketAddress(host, port), 5000);
+                sslSocket.startHandshake();
+                this.socket = sslSocket;
+            } catch (IOException e) {
+                throw e;
+            } catch (Exception e) {
+                throw new IOException("Không thể thiết lập kết nối TLS: " + e.getMessage(), e);
+            }
+        } else {
+            this.socket = new Socket();
+            this.socket.connect(new InetSocketAddress(host, port), 5000);
+        }
+
         this.socket.setTcpNoDelay(true);
         this.socket.setKeepAlive(true);
+        this.connectedHost = host;
+        this.connectedPort = port;
 
         this.reader = new BufferedReader(new InputStreamReader(socket.getInputStream(), StandardCharsets.UTF_8));
         this.writer = new PrintWriter(new OutputStreamWriter(socket.getOutputStream(), StandardCharsets.UTF_8), true);
 
         this.running = true;
 
-        // 1. Start Dedicated Reader Thread
         this.readerThread = new Thread(this::listenServerMessages, "Client-DedicatedReaderThread");
         this.readerThread.setDaemon(true);
         this.readerThread.start();
 
-        // 2. Start periodic Heartbeat (PING)
-        long pingInterval = ClientConfig.getInstance().getPingIntervalMs();
+        long pingInterval = config.getPingIntervalMs();
         this.heartbeatScheduler = Executors.newSingleThreadScheduledExecutor();
         this.heartbeatScheduler.scheduleAtFixedRate(this::sendHeartbeat, pingInterval, pingInterval, TimeUnit.MILLISECONDS);
 
@@ -94,9 +117,6 @@ public class ClientSocketManager {
         }
     }
 
-    /**
-     * Dedicated reader thread loop. Continuously consumes server JSON frames.
-     */
     private void listenServerMessages() {
         try {
             String line;
@@ -124,17 +144,17 @@ public class ClientSocketManager {
                 LOGGER.log(Level.WARNING, "I/O error in reader thread", e);
             }
         } finally {
-            if (running) {
+            boolean unexpectedDisconnect = running;
+            cleanup();
+            if (unexpectedDisconnect) {
                 notifyDisconnected("Mất kết nối với máy chủ.");
             }
-            cleanup();
         }
     }
 
     private void handleIncomingResponse(Response response) {
         String reqId = response.getRequestId();
 
-        // 1. Check if this is a response to an awaiting request
         if (reqId != null && pendingRequests.containsKey(reqId)) {
             CompletableFuture<Response> future = pendingRequests.remove(reqId);
             if (future != null) {
@@ -143,7 +163,6 @@ public class ClientSocketManager {
             }
         }
 
-        // 2. Handle Server Push Actions
         Action action = response.getAction();
         if (action == Action.COURSE_UPDATED) {
             CourseUpdatedPushDto dto = response.getDataAs(CourseUpdatedPushDto.class);
@@ -161,6 +180,7 @@ public class ClientSocketManager {
         } else if (action == Action.FORCE_LOGOUT) {
             String message = response.getMessage() != null ? response.getMessage() : "Bạn đã bị ngắt kết nối bởi máy chủ.";
             LOGGER.warning("Received FORCE_LOGOUT: " + message);
+            disconnect();
             for (ServerPushListener listener : pushListeners) {
                 try {
                     listener.onForceLogout(message);
@@ -168,9 +188,8 @@ public class ClientSocketManager {
                     LOGGER.log(Level.WARNING, "Error in pushListener onForceLogout", e);
                 }
             }
-            disconnect();
         } else if (action == Action.ANNOUNCEMENT_PUSH) {
-            com.course.common.dto.AnnouncementDto dto = response.getDataAs(com.course.common.dto.AnnouncementDto.class);
+            AnnouncementDto dto = response.getDataAs(AnnouncementDto.class);
             if (dto != null) {
                 LOGGER.info(String.format("Received broadcast ANNOUNCEMENT_PUSH: [%s] %s", dto.getLevel(), dto.getTitle()));
                 for (ServerPushListener listener : pushListeners) {
@@ -181,14 +200,22 @@ public class ClientSocketManager {
                     }
                 }
             }
+        } else if (action == Action.REGISTRATION_STATUS_CHANGED) {
+            RegistrationStatusDto dto = response.getDataAs(RegistrationStatusDto.class);
+            if (dto != null) {
+                for (ServerPushListener listener : pushListeners) {
+                    try {
+                        listener.onRegistrationStatusChanged(dto.isOpen(), dto.getMessage());
+                    } catch (Exception e) {
+                        LOGGER.log(Level.WARNING, "Error in pushListener onRegistrationStatusChanged", e);
+                    }
+                }
+            }
         } else if (action == Action.PONG) {
             LOGGER.fine("Heartbeat PONG received from server.");
         }
     }
 
-    /**
-     * Sends an asynchronous request, returning a CompletableFuture.
-     */
     public CompletableFuture<Response> sendRequestAsync(Request request) {
         if (!isConnected()) {
             CompletableFuture<Response> failed = new CompletableFuture<>();
@@ -213,9 +240,6 @@ public class ClientSocketManager {
         return future;
     }
 
-    /**
-     * Sends a synchronous request with a timeout.
-     */
     public Response sendRequest(Request request, long timeoutMs) {
         try {
             CompletableFuture<Response> future = sendRequestAsync(request);
@@ -262,7 +286,6 @@ public class ClientSocketManager {
             heartbeatScheduler.shutdownNow();
         }
 
-        // Fail any pending futures
         for (Map.Entry<String, CompletableFuture<Response>> entry : pendingRequests.entrySet()) {
             entry.getValue().complete(Response.error(Action.ERROR, entry.getKey(), ErrorCode.SERVER_ERROR, "Mất kết nối máy chủ."));
         }
@@ -287,5 +310,13 @@ public class ClientSocketManager {
 
     public boolean isConnected() {
         return running && socket != null && socket.isConnected() && !socket.isClosed();
+    }
+
+    public String getConnectedHost() {
+        return connectedHost;
+    }
+
+    public int getConnectedPort() {
+        return connectedPort;
     }
 }

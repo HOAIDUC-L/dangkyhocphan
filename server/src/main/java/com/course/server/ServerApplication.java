@@ -14,11 +14,12 @@ public class ServerApplication {
     private static final Logger LOGGER = Logger.getLogger(ServerApplication.class.getName());
 
     public static void main(String[] args) {
-        // 1. Parse dynamic CLI arguments (Port, Node Name, Flags)
         ServerConfig.getInstance().applyCliArgs(args);
 
-        LOGGER.info(String.format("Initializing [%s] on port %d...",
-                ServerConfig.getInstance().getNodeName(), ServerConfig.getInstance().getServerPort()));
+        LOGGER.info(String.format("Initializing [%s] on TCP port %d (RMI port %d)...",
+                ServerConfig.getInstance().getNodeName(),
+                ServerConfig.getInstance().getServerPort(),
+                ServerConfig.getInstance().getRmiPort()));
 
         boolean headless = GraphicsEnvironment.isHeadless();
         for (String arg : args) {
@@ -41,13 +42,14 @@ public class ServerApplication {
             TcpServer server = TcpServer.createDefault();
             ServerContext.getInstance().initialize(server);
             server.start();
+            ServerContext.getInstance().startRmi();
 
             Runtime.getRuntime().addShutdownHook(new Thread(() -> {
                 LOGGER.info("Shutdown hook triggered. Stopping server...");
+                ServerContext.getInstance().stopRmi();
                 server.stop();
             }));
 
-            // Keep main thread alive
             Thread.currentThread().join();
         } catch (Exception e) {
             LOGGER.log(Level.SEVERE, "Failed to start TCP Server in CLI mode", e);
@@ -55,7 +57,6 @@ public class ServerApplication {
     }
 
     public static void startGuiServer() {
-        // Will be connected with AdminServerDashboard in Part 8
         try {
             Class<?> dashboardClass = Class.forName("com.course.server.ui.AdminDashboardFrame");
             java.lang.reflect.Method mainMethod = dashboardClass.getMethod("main", String[].class);

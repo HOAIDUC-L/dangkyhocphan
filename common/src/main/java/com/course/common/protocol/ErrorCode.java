@@ -17,6 +17,10 @@ public enum ErrorCode {
     SCHEDULE_CONFLICT("Trùng lịch học với môn học đã đăng ký trong thời khóa biểu"),
     ENROLLMENT_NOT_FOUND("Không tìm thấy thông tin đăng ký học phần để hủy"),
     CREDIT_LIMIT_EXCEEDED("Vượt quá giới hạn 24 tín chỉ tối đa cho phép trong một học kỳ"),
+    REGISTRATION_CLOSED("Hệ thống hiện đang đóng đợt đăng ký học phần"),
+    RATE_LIMIT_EXCEEDED("Bạn gửi yêu cầu quá nhanh, vui lòng thử lại sau giây lát"),
+    INVALID_PASSWORD("Mật khẩu hiện tại không chính xác hoặc mật khẩu mới không hợp lệ"),
+    COURSE_HAS_ENROLLMENTS("Không thể xóa lớp học phần đã có sinh viên đăng ký"),
     SERVER_ERROR("Lỗi xử lý nội bộ phía máy chủ"),
     DATABASE_ERROR("Lỗi cơ sở dữ liệu");
 

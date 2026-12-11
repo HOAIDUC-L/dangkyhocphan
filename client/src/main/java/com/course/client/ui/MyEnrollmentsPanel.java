@@ -19,7 +19,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Panel displaying the student's registered courses, with cancellation and Excel export buttons.
+ * Panel displaying the student's registered courses, with cancellation and background Excel export.
  */
 public class MyEnrollmentsPanel extends JPanel {
     private final JTable tableEnrollments;
@@ -43,20 +43,24 @@ public class MyEnrollmentsPanel extends JPanel {
         setLayout(new BorderLayout(10, 10));
         setBorder(new EmptyBorder(12, 12, 12, 12));
 
-        // 1. Top Header
         JPanel topPanel = new JPanel(new BorderLayout());
         JLabel lblTitle = new JLabel("Danh sách học phần đã đăng ký thành công");
         lblTitle.setFont(UiUtil.TITLE_FONT);
-        lblTitle.setForeground(UiUtil.PRIMARY_COLOR);
+        lblTitle.setForeground(UiUtil.getHeadingColor());
         topPanel.add(lblTitle, BorderLayout.WEST);
 
         btnRefresh = new JButton("Làm mới danh sách");
         btnRefresh.setPreferredSize(new Dimension(150, 32));
-        btnRefresh.addActionListener(e -> loadEnrollments());
+        btnRefresh.addActionListener(e -> {
+            if (onEnrollmentChanged != null) {
+                onEnrollmentChanged.run();
+            } else {
+                loadEnrollments();
+            }
+        });
         topPanel.add(btnRefresh, BorderLayout.EAST);
         add(topPanel, BorderLayout.NORTH);
 
-        // 2. Table
         String[] columnNames = {
                 "Mã lớp HP", "Mã môn", "Tên học phần", "Số TC", "Giảng viên",
                 "Lịch học", "Phòng", "Thời gian đăng ký"
@@ -77,12 +81,9 @@ public class MyEnrollmentsPanel extends JPanel {
 
         DefaultTableCellRenderer centerRenderer = new DefaultTableCellRenderer();
         centerRenderer.setHorizontalAlignment(SwingConstants.CENTER);
-        tableEnrollments.getColumnModel().getColumn(0).setCellRenderer(centerRenderer);
-        tableEnrollments.getColumnModel().getColumn(1).setCellRenderer(centerRenderer);
-        tableEnrollments.getColumnModel().getColumn(3).setCellRenderer(centerRenderer);
-        tableEnrollments.getColumnModel().getColumn(5).setCellRenderer(centerRenderer);
-        tableEnrollments.getColumnModel().getColumn(6).setCellRenderer(centerRenderer);
-        tableEnrollments.getColumnModel().getColumn(7).setCellRenderer(centerRenderer);
+        for (int col : new int[]{0, 1, 3, 5, 6, 7}) {
+            tableEnrollments.getColumnModel().getColumn(col).setCellRenderer(centerRenderer);
+        }
 
         tableEnrollments.getColumnModel().getColumn(0).setPreferredWidth(100);
         tableEnrollments.getColumnModel().getColumn(1).setPreferredWidth(85);
@@ -93,13 +94,12 @@ public class MyEnrollmentsPanel extends JPanel {
         JScrollPane scrollPane = new JScrollPane(tableEnrollments);
         add(scrollPane, BorderLayout.CENTER);
 
-        // 3. Bottom Bar: Summary Footer + Actions
         JPanel bottomContainer = new JPanel(new BorderLayout(15, 10));
         bottomContainer.setBorder(new EmptyBorder(8, 4, 4, 4));
 
         lblSummaryFooter = new JLabel("Tổng số môn: 0  |  Tổng số tín chỉ: 0 / 24 TC (Tối thiểu: 12 TC)");
         lblSummaryFooter.setFont(UiUtil.TITLE_FONT);
-        lblSummaryFooter.setForeground(UiUtil.COLOR_NAVY);
+        lblSummaryFooter.setForeground(UiUtil.getHeadingColor());
         bottomContainer.add(lblSummaryFooter, BorderLayout.WEST);
 
         JPanel actionBar = new JPanel(new FlowLayout(FlowLayout.RIGHT, 12, 0));
@@ -122,8 +122,6 @@ public class MyEnrollmentsPanel extends JPanel {
 
         bottomContainer.add(actionBar, BorderLayout.EAST);
         add(bottomContainer, BorderLayout.SOUTH);
-
-        // Note: Initial data load is handled by MainFrame.syncEnrollmentsAndSchedule()
     }
 
     public void setExcelExportHandler(ExcelExportHandler handler) {
@@ -177,15 +175,15 @@ public class MyEnrollmentsPanel extends JPanel {
 
         int courseCount = currentEnrollments.size();
         if (totalCredits < 12) {
-            lblSummaryFooter.setText(String.format("⚠️ Tổng số môn: %d  |  Tổng số tín chỉ: %d / 24 TC (Chưa đủ tối thiểu 12 TC)",
+            lblSummaryFooter.setText(String.format("Tổng số môn: %d  |  Tổng số tín chỉ: %d / 24 TC (Chưa đủ tối thiểu 12 TC)",
                     courseCount, totalCredits));
             lblSummaryFooter.setForeground(UiUtil.COLOR_WARNING_AMBER);
         } else if (totalCredits <= 24) {
-            lblSummaryFooter.setText(String.format("✅ Tổng số môn: %d  |  Tổng số tín chỉ: %d / 24 TC (Hợp lệ)",
+            lblSummaryFooter.setText(String.format("Tổng số môn: %d  |  Tổng số tín chỉ: %d / 24 TC (Hợp lệ)",
                     courseCount, totalCredits));
             lblSummaryFooter.setForeground(UiUtil.COLOR_SUCCESS_GREEN);
         } else {
-            lblSummaryFooter.setText(String.format("❌ Tổng số môn: %d  |  Tổng số tín chỉ: %d / 24 TC (Vượt quá 24 TC)",
+            lblSummaryFooter.setText(String.format("Tổng số môn: %d  |  Tổng số tín chỉ: %d / 24 TC (Vượt quá 24 TC)",
                     courseCount, totalCredits));
             lblSummaryFooter.setForeground(UiUtil.COLOR_DANGER_RED);
         }
@@ -225,9 +223,10 @@ public class MyEnrollmentsPanel extends JPanel {
                         UiUtil.showInfo(MyEnrollmentsPanel.this,
                                 "Đã hủy đăng ký thành công lớp học phần: " + courseName,
                                 "Hủy thành công");
-                        loadEnrollments();
                         if (onEnrollmentChanged != null) {
                             onEnrollmentChanged.run();
+                        } else {
+                            loadEnrollments();
                         }
                     } else {
                         UiUtil.showError(MyEnrollmentsPanel.this,
@@ -267,17 +266,41 @@ public class MyEnrollmentsPanel extends JPanel {
 
         int userSelection = fileChooser.showSaveDialog(this);
         if (userSelection == JFileChooser.APPROVE_OPTION) {
-            File fileToSave = fileChooser.getSelectedFile();
-            if (!fileToSave.getName().toLowerCase().endsWith(".xlsx")) {
-                fileToSave = new File(fileToSave.getParentFile(), fileToSave.getName() + ".xlsx");
+            File chosen = fileChooser.getSelectedFile();
+            if (!chosen.getName().toLowerCase().endsWith(".xlsx")) {
+                chosen = new File(chosen.getParentFile(), chosen.getName() + ".xlsx");
             }
+            final File fileToSave = chosen;
+            final List<EnrollmentDetailDto> snapshot = new ArrayList<>(currentEnrollments);
 
-            try {
-                ScheduleExcelExporter.exportToFile(new ArrayList<>(currentEnrollments), fileToSave);
-                UiUtil.showInfo(this, "Xuất file Excel thành công:\n" + fileToSave.getAbsolutePath(), "Xuất thành công");
-            } catch (Exception e) {
-                UiUtil.showError(this, "Lỗi khi xuất file Excel: " + e.getMessage(), "Lỗi xuất file");
-            }
+            btnExportExcel.setEnabled(false);
+            SwingWorker<File, Void> worker = new SwingWorker<>() {
+                @Override
+                protected File doInBackground() throws Exception {
+                    if (excelExportHandler != null) {
+                        excelExportHandler.export(snapshot, fileToSave);
+                    } else {
+                        ScheduleExcelExporter.exportToFile(snapshot, fileToSave);
+                    }
+                    return fileToSave;
+                }
+
+                @Override
+                protected void done() {
+                    btnExportExcel.setEnabled(true);
+                    try {
+                        File exported = get();
+                        UiUtil.showInfo(MyEnrollmentsPanel.this,
+                                "Xuất file Excel thành công:\n" + exported.getAbsolutePath(),
+                                "Xuất thành công");
+                    } catch (Exception e) {
+                        UiUtil.showError(MyEnrollmentsPanel.this,
+                                "Lỗi khi xuất file Excel: " + e.getMessage(),
+                                "Lỗi xuất file");
+                    }
+                }
+            };
+            worker.execute();
         }
     }
 

@@ -1,8 +1,10 @@
 package com.course.server.service;
 
 import com.course.common.dto.CourseUpdatedPushDto;
+import com.course.common.dto.RegistrationStatusDto;
 import com.course.common.protocol.Action;
 import com.course.common.protocol.Response;
+import com.course.server.config.ServerConfig;
 import com.course.server.session.SessionManager;
 
 import java.util.logging.Logger;
@@ -29,7 +31,7 @@ public class BroadcastService {
      */
     public void notifyCourseUpdatedLocal(String courseId, int remainingSlots) {
         LOGGER.info(String.format("[%s] Broadcasting COURSE_UPDATED: Course %s -> %d remaining slots",
-                com.course.server.config.ServerConfig.getInstance().getNodeName(), courseId, remainingSlots));
+                ServerConfig.getInstance().getNodeName(), courseId, remainingSlots));
         CourseUpdatedPushDto dto = new CourseUpdatedPushDto(courseId, remainingSlots);
         Response pushResponse = Response.push(Action.COURSE_UPDATED, dto);
         sessionManager.broadcast(pushResponse);
@@ -40,8 +42,19 @@ public class BroadcastService {
      */
     public void notifyAnnouncementLocal(com.course.common.dto.AnnouncementDto dto) {
         LOGGER.info(String.format("[%s] Broadcasting ANNOUNCEMENT_PUSH: [%s] %s",
-                com.course.server.config.ServerConfig.getInstance().getNodeName(), dto.getLevel(), dto.getTitle()));
+                ServerConfig.getInstance().getNodeName(), dto.getLevel(), dto.getTitle()));
         Response pushResponse = Response.push(Action.ANNOUNCEMENT_PUSH, dto);
+        sessionManager.broadcast(pushResponse);
+    }
+
+    /**
+     * Broadcasts registration window open/closed change to ALL local clients connected to this node.
+     */
+    public void notifyRegistrationStatusLocal(boolean open, String message) {
+        LOGGER.info(String.format("[%s] Broadcasting REGISTRATION_STATUS_CHANGED: open=%s (%s)",
+                ServerConfig.getInstance().getNodeName(), open, message));
+        RegistrationStatusDto dto = new RegistrationStatusDto(open, message);
+        Response pushResponse = Response.push(Action.REGISTRATION_STATUS_CHANGED, dto);
         sessionManager.broadcast(pushResponse);
     }
 

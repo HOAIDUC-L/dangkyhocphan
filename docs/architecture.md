@@ -2,7 +2,12 @@
 
 ## 1. TỔNG QUAN KIẾN TRÚC
 
-Hệ thống được thiết kế theo mô hình **Client–Server phân tán** thuần Java (Java Core Sockets, Multi-threading, PostgreSQL JDBC, Swing UI, Jackson JSON), **không sử dụng bất kỳ framework backend nào** (như Spring Boot hay Hibernate).
+Hệ thống được thiết kế theo mô hình **Client–Server phân tán Hybrid (PA1)** trên nền Java 17 Core (TCP Socket JSON + tùy chọn TLS/SSL, Java RMI cho Remote Admin & Cluster RPC, Multi-threading, PostgreSQL JDBC, Swing FlatLaf, Jackson JSON), **không sử dụng Spring Boot, Hibernate hay JPA**.
+
+* **TCP Socket (tùy chọn TLS/SSL)**: Phục vụ toàn bộ luồng tương tác của sinh viên (đăng nhập, đổi mật khẩu, tìm kiếm/đăng ký/hủy học phần) và Server Push thời gian thực (`COURSE_UPDATED`, `ANNOUNCEMENT_PUSH`, `REGISTRATION_STATUS_CHANGED`, `FORCE_LOGOUT`).
+* **Java RMI (`java.rmi`)**:
+  - `ClusterNodeRemoteService` (port `1099`/`1100`): Giao tiếp nội bộ giữa các Server Node để kiểm tra Single-Session xuyên cụm, thu thập phiên toàn cụm và Kick client từ xa.
+  - `AdminRemoteService` (port `1099`/`1100`): Giao diện `RemoteAdminFrame` kết nối trực tiếp tới Server qua RMI để quản trị học phần (CRUD), khóa/mở tài khoản, bật/tắt đợt đăng ký và phát thông báo toàn cụm.
 
 ```text
                          ┌─────────────────────────┐

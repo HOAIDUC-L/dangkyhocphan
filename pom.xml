@@ -27,7 +27,7 @@
 
         <!-- Dependency Versions -->
         <jackson.version>2.16.1</jackson.version>
-        <mysql.version>8.3.0</mysql.version>
+        <postgresql.version>42.7.2</postgresql.version>
         <hikaricp.version>5.1.0</hikaricp.version>
         <jbcrypt.version>0.4</jbcrypt.version>
         <poi.version>5.2.5</poi.version>
@@ -49,11 +49,11 @@
                 <version>${jackson.version}</version>
             </dependency>
 
-            <!-- MySQL JDBC Connector -->
+            <!-- PostgreSQL JDBC Driver -->
             <dependency>
-                <groupId>com.mysql</groupId>
-                <artifactId>mysql-connector-j</artifactId>
-                <version>${mysql.version}</version>
+                <groupId>org.postgresql</groupId>
+                <artifactId>postgresql</artifactId>
+                <version>${postgresql.version}</version>
             </dependency>
 
             <!-- HikariCP Connection Pool -->

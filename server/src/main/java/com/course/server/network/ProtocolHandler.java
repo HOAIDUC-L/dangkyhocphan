@@ -1,6 +1,7 @@
 package com.course.server.network;
 
 import com.course.common.dto.*;
+import com.course.common.model.Course;
 import com.course.common.model.Role;
 import com.course.common.protocol.Action;
 import com.course.common.protocol.ErrorCode;
@@ -19,9 +20,9 @@ public class ProtocolHandler {
     private static final Logger LOGGER = Logger.getLogger(ProtocolHandler.class.getName());
     private static final ProtocolHandler INSTANCE = new ProtocolHandler();
 
-    // Delegate service interfaces to be connected in Part 5
     public interface AuthDelegate {
         Response login(LoginRequestDto req, ClientSession session, String requestId);
+        Response changePassword(String studentId, ChangePasswordRequestDto req, String requestId);
     }
 
     public interface CourseDelegate {
@@ -39,6 +40,15 @@ public class ProtocolHandler {
         Response blockUser(BlockUserRequestDto req, String requestId);
         Response getServerStatus(String requestId);
         Response broadcastAnnouncement(AnnouncementDto req, String requestId);
+        Response kickClient(KickClientRequestDto req, String requestId);
+        Response getOnlineClients(String requestId);
+        Response getAllUsers(String requestId);
+        Response createCourse(Course course, String requestId);
+        Response updateCourse(Course course, String requestId);
+        Response deleteCourse(String courseId, String requestId);
+        Response getCourseStudents(String courseId, String requestId);
+        Response getRegistrationStatus(String requestId);
+        Response setRegistrationStatus(boolean open, String requestId);
     }
 
     private AuthDelegate authDelegate;
@@ -100,8 +110,8 @@ public class ProtocolHandler {
                 return Response.error(Action.LOGIN_RESPONSE, reqId, ErrorCode.SERVER_ERROR, "Dịch vụ xác thực chưa sẵn sàng.");
             }
 
-            // 3. For all other actions, verify authentication
-            if (session.getRole() == null) {
+            // 3. For all other actions, verify active authenticated session
+            if (session.getRole() == null || !session.isOnline()) {
                 return Response.error(action, reqId, ErrorCode.NOT_AUTHENTICATED, "Vui lòng đăng nhập trước khi thực hiện thao tác.");
             }
 
@@ -117,7 +127,7 @@ public class ProtocolHandler {
                     LOGGER.warning("Access denied: User " + session.getStudentId() + " attempted admin action " + action);
                     return Response.error(action, reqId, ErrorCode.ACCESS_DENIED, "Chỉ quản trị viên mới có quyền thực hiện chức năng này.");
                 }
-                return handleAdminAction(session, action, reqId, request);
+                return handleAdminAction(action, reqId, request);
             }
 
             // 6. Student actions
@@ -139,12 +149,21 @@ public class ProtocolHandler {
                action == Action.BLOCK_USER ||
                action == Action.UNBLOCK_USER ||
                action == Action.SERVER_STATUS ||
-               action == Action.ADMIN_BROADCAST_ANNOUNCEMENT;
+               action == Action.ADMIN_BROADCAST_ANNOUNCEMENT ||
+               action == Action.ADMIN_CREATE_COURSE ||
+               action == Action.ADMIN_UPDATE_COURSE ||
+               action == Action.ADMIN_DELETE_COURSE ||
+               action == Action.ADMIN_GET_COURSE_STUDENTS ||
+               action == Action.ADMIN_GET_USERS ||
+               action == Action.ADMIN_SET_REGISTRATION_STATUS;
     }
 
-    private Response handleAdminAction(ClientSession session, Action action, String reqId, Request request) {
+    private Response handleAdminAction(Action action, String reqId, Request request) {
         switch (action) {
             case GET_ONLINE_CLIENTS:
+                if (adminDelegate != null) {
+                    return adminDelegate.getOnlineClients(reqId);
+                }
                 return Response.success(Action.GET_ONLINE_CLIENTS_RESPONSE, reqId,
                         "Danh sách client online", SessionManager.getInstance().getAllSessionDtos());
 
@@ -153,13 +172,15 @@ public class ProtocolHandler {
                 if (kickDto == null || (kickDto.getStudentId() == null && kickDto.getSessionId() == null)) {
                     return Response.error(Action.KICK_CLIENT_RESPONSE, reqId, ErrorCode.INVALID_REQUEST, "Thiếu định danh client cần kick.");
                 }
+                if (adminDelegate != null) {
+                    return adminDelegate.kickClient(kickDto, reqId);
+                }
                 String targetId = kickDto.getStudentId() != null ? kickDto.getStudentId() : kickDto.getSessionId();
                 boolean kicked = SessionManager.getInstance().kickSession(targetId, kickDto.getReason());
                 if (kicked) {
                     return Response.success(Action.KICK_CLIENT_RESPONSE, reqId, "Đã ngắt kết nối client thành công.");
-                } else {
-                    return Response.error(Action.KICK_CLIENT_RESPONSE, reqId, ErrorCode.INVALID_REQUEST, "Client không còn trực tuyến hoặc không tồn tại.");
                 }
+                return Response.error(Action.KICK_CLIENT_RESPONSE, reqId, ErrorCode.INVALID_REQUEST, "Client không còn trực tuyến hoặc không tồn tại.");
 
             case BLOCK_USER:
             case UNBLOCK_USER:
@@ -167,6 +188,7 @@ public class ProtocolHandler {
                 if (blockDto == null || blockDto.getIdentifier() == null) {
                     return Response.error(action, reqId, ErrorCode.INVALID_REQUEST, "Thiếu thông tin người dùng.");
                 }
+                blockDto.setBlocked(action == Action.BLOCK_USER);
                 if (adminDelegate != null) {
                     return adminDelegate.blockUser(blockDto, reqId);
                 }
@@ -188,6 +210,62 @@ public class ProtocolHandler {
                 }
                 return Response.error(Action.ADMIN_BROADCAST_ANNOUNCEMENT_RESPONSE, reqId, ErrorCode.SERVER_ERROR, "Dịch vụ quản trị chưa sẵn sàng.");
 
+            case ADMIN_GET_USERS:
+                if (adminDelegate != null) {
+                    return adminDelegate.getAllUsers(reqId);
+                }
+                return Response.error(Action.ADMIN_GET_USERS_RESPONSE, reqId, ErrorCode.SERVER_ERROR, "Dịch vụ quản trị chưa sẵn sàng.");
+
+            case ADMIN_CREATE_COURSE:
+                Course newCourse = request.getDataAs(Course.class);
+                if (newCourse == null) {
+                    return Response.error(Action.ADMIN_CREATE_COURSE_RESPONSE, reqId, ErrorCode.INVALID_REQUEST, "Thiếu dữ liệu lớp học phần.");
+                }
+                if (adminDelegate != null) {
+                    return adminDelegate.createCourse(newCourse, reqId);
+                }
+                return Response.error(Action.ADMIN_CREATE_COURSE_RESPONSE, reqId, ErrorCode.SERVER_ERROR, "Dịch vụ quản trị chưa sẵn sàng.");
+
+            case ADMIN_UPDATE_COURSE:
+                Course updatedCourse = request.getDataAs(Course.class);
+                if (updatedCourse == null) {
+                    return Response.error(Action.ADMIN_UPDATE_COURSE_RESPONSE, reqId, ErrorCode.INVALID_REQUEST, "Thiếu dữ liệu cập nhật học phần.");
+                }
+                if (adminDelegate != null) {
+                    return adminDelegate.updateCourse(updatedCourse, reqId);
+                }
+                return Response.error(Action.ADMIN_UPDATE_COURSE_RESPONSE, reqId, ErrorCode.SERVER_ERROR, "Dịch vụ quản trị chưa sẵn sàng.");
+
+            case ADMIN_DELETE_COURSE:
+                CancelCourseRequestDto delDto = request.getDataAs(CancelCourseRequestDto.class);
+                if (delDto == null || delDto.getCourseId() == null || delDto.getCourseId().isBlank()) {
+                    return Response.error(Action.ADMIN_DELETE_COURSE_RESPONSE, reqId, ErrorCode.INVALID_REQUEST, "Thiếu mã lớp học phần cần xóa.");
+                }
+                if (adminDelegate != null) {
+                    return adminDelegate.deleteCourse(delDto.getCourseId(), reqId);
+                }
+                return Response.error(Action.ADMIN_DELETE_COURSE_RESPONSE, reqId, ErrorCode.SERVER_ERROR, "Dịch vụ quản trị chưa sẵn sàng.");
+
+            case ADMIN_GET_COURSE_STUDENTS:
+                CancelCourseRequestDto courseQueryDto = request.getDataAs(CancelCourseRequestDto.class);
+                if (courseQueryDto == null || courseQueryDto.getCourseId() == null || courseQueryDto.getCourseId().isBlank()) {
+                    return Response.error(Action.ADMIN_GET_COURSE_STUDENTS_RESPONSE, reqId, ErrorCode.INVALID_REQUEST, "Thiếu mã lớp học phần.");
+                }
+                if (adminDelegate != null) {
+                    return adminDelegate.getCourseStudents(courseQueryDto.getCourseId(), reqId);
+                }
+                return Response.error(Action.ADMIN_GET_COURSE_STUDENTS_RESPONSE, reqId, ErrorCode.SERVER_ERROR, "Dịch vụ quản trị chưa sẵn sàng.");
+
+            case ADMIN_SET_REGISTRATION_STATUS:
+                RegistrationStatusDto statusDto = request.getDataAs(RegistrationStatusDto.class);
+                if (statusDto == null) {
+                    return Response.error(Action.ADMIN_SET_REGISTRATION_STATUS_RESPONSE, reqId, ErrorCode.INVALID_REQUEST, "Thiếu trạng thái đợt đăng ký.");
+                }
+                if (adminDelegate != null) {
+                    return adminDelegate.setRegistrationStatus(statusDto.isOpen(), reqId);
+                }
+                return Response.error(Action.ADMIN_SET_REGISTRATION_STATUS_RESPONSE, reqId, ErrorCode.SERVER_ERROR, "Dịch vụ quản trị chưa sẵn sàng.");
+
             default:
                 return Response.error(action, reqId, ErrorCode.INVALID_REQUEST, "Hành động quản trị không được hỗ trợ.");
         }
@@ -197,6 +275,23 @@ public class ProtocolHandler {
         String studentId = session.getStudentId();
 
         switch (action) {
+            case CHANGE_PASSWORD:
+                ChangePasswordRequestDto pwDto = request.getDataAs(ChangePasswordRequestDto.class);
+                if (pwDto == null) {
+                    return Response.error(Action.CHANGE_PASSWORD_RESPONSE, reqId, ErrorCode.INVALID_REQUEST, "Thiếu thông tin đổi mật khẩu.");
+                }
+                if (authDelegate != null) {
+                    return authDelegate.changePassword(studentId, pwDto, reqId);
+                }
+                return Response.error(Action.CHANGE_PASSWORD_RESPONSE, reqId, ErrorCode.SERVER_ERROR, "Dịch vụ xác thực chưa sẵn sàng.");
+
+            case GET_REGISTRATION_STATUS:
+                if (adminDelegate != null) {
+                    return adminDelegate.getRegistrationStatus(reqId);
+                }
+                return Response.success(Action.GET_REGISTRATION_STATUS_RESPONSE, reqId, "Đang mở đăng ký",
+                        new RegistrationStatusDto(true, "Hệ thống đang mở đợt đăng ký học phần."));
+
             case GET_COURSES:
                 if (courseDelegate != null) {
                     return courseDelegate.getCourses(reqId);

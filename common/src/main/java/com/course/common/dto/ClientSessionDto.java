@@ -25,6 +25,7 @@ public class ClientSessionDto implements Serializable {
     private long onlineDurationSeconds;
     private String status;
     private String clientVersion = "1.0.0";
+    private String nodeName = "SERVER_NODE_1";
 
     public ClientSessionDto() {
     }
@@ -32,12 +33,18 @@ public class ClientSessionDto implements Serializable {
     public ClientSessionDto(String sessionId, String studentId, String username, String email, String fullName,
                             Role role, String clientIp, int clientPort, LocalDateTime loginTime,
                             long onlineDurationSeconds, String status) {
-        this(sessionId, studentId, username, email, fullName, role, clientIp, clientPort, loginTime, onlineDurationSeconds, status, "1.0.0");
+        this(sessionId, studentId, username, email, fullName, role, clientIp, clientPort, loginTime, onlineDurationSeconds, status, "1.0.0", "SERVER_NODE_1");
     }
 
     public ClientSessionDto(String sessionId, String studentId, String username, String email, String fullName,
                             Role role, String clientIp, int clientPort, LocalDateTime loginTime,
                             long onlineDurationSeconds, String status, String clientVersion) {
+        this(sessionId, studentId, username, email, fullName, role, clientIp, clientPort, loginTime, onlineDurationSeconds, status, clientVersion, "SERVER_NODE_1");
+    }
+
+    public ClientSessionDto(String sessionId, String studentId, String username, String email, String fullName,
+                            Role role, String clientIp, int clientPort, LocalDateTime loginTime,
+                            long onlineDurationSeconds, String status, String clientVersion, String nodeName) {
         this.sessionId = sessionId;
         this.studentId = studentId;
         this.username = username;
@@ -50,6 +57,7 @@ public class ClientSessionDto implements Serializable {
         this.onlineDurationSeconds = onlineDurationSeconds;
         this.status = status;
         this.clientVersion = clientVersion != null ? clientVersion : "1.0.0";
+        this.nodeName = nodeName != null ? nodeName : "SERVER_NODE_1";
     }
 
     public String getFormattedDuration() {
@@ -153,5 +161,13 @@ public class ClientSessionDto implements Serializable {
 
     public void setClientVersion(String clientVersion) {
         this.clientVersion = clientVersion;
+    }
+
+    public String getNodeName() {
+        return nodeName;
+    }
+
+    public void setNodeName(String nodeName) {
+        this.nodeName = nodeName;
     }
 }

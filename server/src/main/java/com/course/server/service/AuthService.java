@@ -1,5 +1,6 @@
 package com.course.server.service;
 
+import com.course.common.dto.ChangePasswordRequestDto;
 import com.course.common.dto.LoginRequestDto;
 import com.course.common.dto.LoginResponseDto;
 import com.course.common.model.User;
@@ -9,6 +10,7 @@ import com.course.common.protocol.Response;
 import com.course.server.network.ProtocolHandler;
 import com.course.server.repository.SessionLogRepository;
 import com.course.server.repository.UserRepository;
+import com.course.server.rmi.ClusterPeerClient;
 import com.course.server.session.ClientSession;
 import com.course.server.session.SessionManager;
 import org.mindrot.jbcrypt.BCrypt;
@@ -18,7 +20,8 @@ import java.util.logging.Level;
 import java.util.logging.Logger;
 
 /**
- * Service managing user authentication, BCrypt verification, and session binding.
+ * Service managing user authentication, BCrypt verification, password changes,
+ * and cluster-wide single-session binding.
  */
 public class AuthService implements ProtocolHandler.AuthDelegate {
     private static final Logger LOGGER = Logger.getLogger(AuthService.class.getName());
@@ -32,7 +35,7 @@ public class AuthService implements ProtocolHandler.AuthDelegate {
         this.sessionLogRepository = new SessionLogRepository();
         this.sessionManager = SessionManager.getInstance();
 
-        // Hook disconnect listener to log logout/disconnect in DB
+        // Hook disconnect listener to log logout/disconnect/kick in DB
         this.sessionManager.setOnDisconnectListener(session -> {
             if (session.getLogId() != null) {
                 sessionLogRepository.updateStatus(session.getLogId(), session.getStatus());
@@ -64,19 +67,24 @@ public class AuthService implements ProtocolHandler.AuthDelegate {
 
             User user = userOpt.get();
 
-            // Verify password using BCrypt
             if (!BCrypt.checkpw(plainPassword, user.getPassword())) {
                 LOGGER.info("Login failed: Invalid password for user " + username);
                 return Response.error(Action.LOGIN_RESPONSE, requestId, ErrorCode.AUTH_FAILED, "Tài khoản hoặc mật khẩu không chính xác.");
             }
 
-            // Check if account is disabled
             if (!user.isActive()) {
                 LOGGER.warning("Login failed: Account disabled for user " + username);
                 return Response.error(Action.LOGIN_RESPONSE, requestId, ErrorCode.ACCOUNT_DISABLED, "Tài khoản của bạn đã bị vô hiệu hóa hoặc bị khóa bởi quản trị viên.");
             }
 
-            // Enforce single session policy
+            // Cross-node single-session check via Java RMI before local bind
+            if (ClusterPeerClient.getInstance().isStudentOnlineOnAnyPeer(user.getStudentId())) {
+                LOGGER.warning("Cross-node login rejected: Account " + user.getStudentId() + " already active on another node.");
+                return Response.error(Action.LOGIN_RESPONSE, requestId, ErrorCode.ALREADY_LOGGED_IN,
+                        "Tài khoản này hiện đang được đăng nhập trên một Server Node khác trong cụm.");
+            }
+
+            // Enforce local single-session policy
             boolean bound = sessionManager.bindUser(
                     user.getStudentId(),
                     user.getUsername(),
@@ -95,7 +103,6 @@ public class AuthService implements ProtocolHandler.AuthDelegate {
                 session.setClientVersion(req.getClientVersion());
             }
 
-            // Log session entry to database
             Long logId = sessionLogRepository.createLog(user.getStudentId(), session.getClientIp(), session.getClientPort());
             session.setLogId(logId);
 
@@ -115,6 +122,43 @@ public class AuthService implements ProtocolHandler.AuthDelegate {
         } catch (Exception e) {
             LOGGER.log(Level.SEVERE, "Unexpected error during login for user " + username, e);
             return Response.error(Action.LOGIN_RESPONSE, requestId, ErrorCode.SERVER_ERROR, "Lỗi máy chủ trong quá trình đăng nhập.");
+        }
+    }
+
+    @Override
+    public Response changePassword(String studentId, ChangePasswordRequestDto req, String requestId) {
+        if (studentId == null || req == null || req.getOldPassword() == null || req.getNewPassword() == null) {
+            return Response.error(Action.CHANGE_PASSWORD_RESPONSE, requestId, ErrorCode.INVALID_REQUEST, "Thiếu thông tin mật khẩu.");
+        }
+        String newPassword = req.getNewPassword();
+        if (newPassword.length() < 6) {
+            return Response.error(Action.CHANGE_PASSWORD_RESPONSE, requestId, ErrorCode.INVALID_PASSWORD,
+                    "Mật khẩu mới phải có ít nhất 6 ký tự.");
+        }
+
+        try {
+            Optional<User> userOpt = userRepository.findByStudentId(studentId);
+            if (userOpt.isEmpty()) {
+                return Response.error(Action.CHANGE_PASSWORD_RESPONSE, requestId, ErrorCode.AUTH_FAILED, "Không tìm thấy tài khoản.");
+            }
+            User user = userOpt.get();
+            if (!BCrypt.checkpw(req.getOldPassword(), user.getPassword())) {
+                return Response.error(Action.CHANGE_PASSWORD_RESPONSE, requestId, ErrorCode.INVALID_PASSWORD,
+                        "Mật khẩu hiện tại không chính xác.");
+            }
+
+            String newHash = BCrypt.hashpw(newPassword, BCrypt.gensalt(12));
+            boolean updated = userRepository.updatePassword(studentId, newHash);
+            if (!updated) {
+                return Response.error(Action.CHANGE_PASSWORD_RESPONSE, requestId, ErrorCode.DATABASE_ERROR,
+                        "Không thể cập nhật mật khẩu mới.");
+            }
+            LOGGER.info("Password changed successfully for user " + studentId);
+            return Response.success(Action.CHANGE_PASSWORD_RESPONSE, requestId, "Đổi mật khẩu thành công.");
+        } catch (Exception e) {
+            LOGGER.log(Level.SEVERE, "Error changing password for user " + studentId, e);
+            return Response.error(Action.CHANGE_PASSWORD_RESPONSE, requestId, ErrorCode.SERVER_ERROR,
+                    "Lỗi hệ thống khi đổi mật khẩu.");
         }
     }
 }

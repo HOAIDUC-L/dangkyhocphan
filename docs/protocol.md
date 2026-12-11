@@ -64,6 +64,11 @@
 | `DUPLICATE_SUBJECT` | Đã đăng ký một lớp học phần khác thuộc cùng mã môn học (`subject_code`). |
 | `SCHEDULE_CONFLICT` | Trùng lịch học (cùng thứ và trùng khoảng tiết học). |
 | `ENROLLMENT_NOT_FOUND` | Không tìm thấy bản ghi đăng ký tương ứng để hủy. |
+| `CREDIT_LIMIT_EXCEEDED` | Vượt quá giới hạn 24 tín chỉ tối đa trong học kỳ. |
+| `REGISTRATION_CLOSED` | Hệ thống hiện đang đóng đợt đăng ký học phần. |
+| `RATE_LIMIT_EXCEEDED` | Vượt quá giới hạn tần suất gửi request trên kết nối. |
+| `INVALID_PASSWORD` | Mật khẩu hiện tại không đúng hoặc mật khẩu mới < 6 ký tự. |
+| `COURSE_HAS_ENROLLMENTS` | Không thể xóa lớp học phần đã có sinh viên đăng ký. |
 | `SERVER_ERROR` | Lỗi nội bộ không mong muốn phía máy chủ. |
 | `DATABASE_ERROR` | Lỗi thao tác cơ sở dữ liệu PostgreSQL. |
 
@@ -263,3 +268,14 @@
   }
 }
 ```
+
+### 4.14. Đổi mật khẩu (`CHANGE_PASSWORD`) & Trạng thái đợt đăng ký (`GET_REGISTRATION_STATUS` / `REGISTRATION_STATUS_CHANGED`)
+* `CHANGE_PASSWORD`: Payload `{"oldPassword": "...", "newPassword": "..."}`.
+* `GET_REGISTRATION_STATUS`: Trả về `{"open": true, "message": "..."}`.
+* `REGISTRATION_STATUS_CHANGED` *(Server Push)*: Phát sóng khi Admin đóng/mở đợt đăng ký.
+
+### 4.15. Quản trị mở rộng (`ADMIN_*`) & Java RMI Services
+* TCP Admin Actions: `ADMIN_GET_USERS`, `ADMIN_CREATE_COURSE`, `ADMIN_UPDATE_COURSE`, `ADMIN_DELETE_COURSE`, `ADMIN_GET_COURSE_STUDENTS`, `ADMIN_SET_REGISTRATION_STATUS`.
+* Java RMI Contracts (`com.course.common.rmi`):
+  - `ClusterNodeRemoteService`: `getNodeName`, `getLocalStatus`, `getLocalSessions`, `isStudentOnlineLocally`, `kickLocalSession`, `pingNode`.
+  - `AdminRemoteService`: `authenticateAdmin`, `logoutAdmin`, `getNodeStatus`, `getClusterStatuses`, `getClusterSessions`, `kickClientAcrossCluster`, `blockOrUnblockUser`, `getAllUsers`, `getAllCourses`, `createCourse`, `updateCourse`, `deleteCourse`, `getEnrolledStudents`, `broadcastAnnouncement`, `isRegistrationOpen`, `setRegistrationOpen`, `getRecentSessionLogs`.

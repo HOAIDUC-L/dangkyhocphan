@@ -83,6 +83,7 @@ Kiểm toán các phiên kết nối và đăng nhập.
 | :--- | :--- | :--- | :--- |
 | `session_id` | BIGINT | PRIMARY KEY, IDENTITY | Khóa chính tự tăng |
 | `student_id` | VARCHAR(20) | NULL, FK $\rightarrow$ `users` | Sinh viên đăng nhập (`ON DELETE SET NULL`) |
+| `node_name` | VARCHAR(64) | NULL | Tên Server Node xử lý phiên |
 | `client_ip` | VARCHAR(45) | NULL | Địa chỉ IP của Client |
 | `client_port` | INT | NULL | Cổng mạng của Client |
 | `login_time` | TIMESTAMP | DEFAULT CURRENT_TIMESTAMP | Thời điểm đăng nhập |
@@ -93,6 +94,17 @@ Kiểm toán các phiên kết nối và đăng nhập.
   ```sql
   CONSTRAINT chk_session_status CHECK (status IN ('ONLINE', 'LOGOUT', 'KICKED', 'DISCONNECTED'))
   ```
+
+---
+
+### 2.5. Bảng `system_settings` (Cấu hình hệ thống toàn cụm)
+Lưu trạng thái mở/đóng đợt đăng ký học phần và ngưỡng tín chỉ.
+
+| Tên cột | Kiểu dữ liệu | Ràng buộc | Mô tả |
+| :--- | :--- | :--- | :--- |
+| `setting_key` | VARCHAR(64) | PRIMARY KEY | Khóa cấu hình (ví dụ: `registration_open`) |
+| `setting_value` | VARCHAR(255) | NOT NULL | Giá trị cấu hình (`true` / `false`) |
+| `updated_at` | TIMESTAMP | DEFAULT CURRENT_TIMESTAMP | Thời điểm cập nhật gần nhất |
 
 ---
 

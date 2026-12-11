@@ -1,5 +1,6 @@
 package com.course.client.ui;
 
+import com.course.client.config.ClientConfig;
 import com.course.client.service.ClientService;
 import com.course.client.ui.util.UiUtil;
 import com.course.common.dto.LoginResponseDto;
@@ -11,13 +12,17 @@ import java.awt.*;
 import java.awt.event.ActionEvent;
 
 /**
- * Swing login frame for student authentication.
+ * Swing login frame for student authentication with editable Server Host/IP,
+ * cluster node selection, Auto Failover, optional TLS, and Remote Admin (RMI) shortcut.
  */
 public class LoginFrame extends JFrame {
+    private final JTextField txtServerHost;
     private final JTextField txtUsername;
     private final JPasswordField txtPassword;
     private final JComboBox<String> cmbServerNode;
+    private final JCheckBox chkTls;
     private final JButton btnLogin;
+    private final JButton btnRemoteAdmin;
     private final JLabel lblStatus;
 
     public LoginFrame() {
@@ -25,65 +30,95 @@ public class LoginFrame extends JFrame {
 
         setTitle("Hệ Thống Đăng Ký Học Phần - Client");
         setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
-        setSize(450, 440);
+        setSize(480, 560);
         setLocationRelativeTo(null);
         setResizable(false);
 
-        JPanel mainPanel = new JPanel(new BorderLayout(15, 15));
-        mainPanel.setBorder(new EmptyBorder(25, 30, 25, 30));
-        mainPanel.setBackground(Color.WHITE);
+        JPanel mainPanel = new JPanel(new BorderLayout(12, 12));
+        mainPanel.setBorder(new EmptyBorder(20, 28, 20, 28));
 
         // Header
-        JPanel headerPanel = new JPanel(new GridLayout(2, 1, 5, 5));
-        headerPanel.setBackground(Color.WHITE);
+        JPanel headerPanel = new JPanel(new BorderLayout(4, 4));
+        headerPanel.setOpaque(false);
+
+        JPanel titleBox = new JPanel(new GridLayout(2, 1, 4, 4));
+        titleBox.setOpaque(false);
         JLabel lblTitle = new JLabel("ĐĂNG NHẬP HỆ THỐNG", SwingConstants.CENTER);
         lblTitle.setFont(UiUtil.HEADER_FONT);
-        lblTitle.setForeground(UiUtil.PRIMARY_COLOR);
+        lblTitle.setForeground(UiUtil.getHeadingColor());
 
-        JLabel lblSubtitle = new JLabel("Cổng thông tin Đăng ký học phần", SwingConstants.CENTER);
+        JLabel lblSubtitle = new JLabel("Cổng thông tin Đăng ký học phần (TCP / TLS)", SwingConstants.CENTER);
         lblSubtitle.setFont(UiUtil.REGULAR_FONT);
         lblSubtitle.setForeground(Color.GRAY);
 
-        headerPanel.add(lblTitle);
-        headerPanel.add(lblSubtitle);
+        titleBox.add(lblTitle);
+        titleBox.add(lblSubtitle);
+        headerPanel.add(titleBox, BorderLayout.CENTER);
+
+        JButton btnTheme = new JButton(UiUtil.isDarkMode() ? "Sáng" : "Tối");
+        btnTheme.setFont(UiUtil.SMALL_FONT);
+        btnTheme.setToolTipText("Chuyển giao diện Sáng / Tối");
+        btnTheme.setFocusPainted(false);
+        btnTheme.setPreferredSize(new Dimension(56, 30));
+        btnTheme.addActionListener(e -> {
+            UiUtil.toggleTheme(this);
+            btnTheme.setText(UiUtil.isDarkMode() ? "Sáng" : "Tối");
+            lblTitle.setForeground(UiUtil.getHeadingColor());
+        });
+        headerPanel.add(btnTheme, BorderLayout.EAST);
         mainPanel.add(headerPanel, BorderLayout.NORTH);
 
         // Form fields
         JPanel formPanel = new JPanel(new GridBagLayout());
-        formPanel.setBackground(Color.WHITE);
+        formPanel.setOpaque(false);
         GridBagConstraints gbc = new GridBagConstraints();
         gbc.fill = GridBagConstraints.HORIZONTAL;
-        gbc.insets = new Insets(8, 0, 8, 0);
+        gbc.insets = new Insets(5, 0, 5, 0);
+        gbc.weightx = 1.0;
 
         gbc.gridx = 0;
         gbc.gridy = 0;
+        JLabel lblHost = new JLabel("Địa chỉ Server (Host / IP):");
+        lblHost.setFont(UiUtil.TITLE_FONT);
+        formPanel.add(lblHost, gbc);
+
+        gbc.gridy = 1;
+        txtServerHost = new JTextField(ClientConfig.getInstance().getServerHost(), 20);
+        txtServerHost.setFont(UiUtil.REGULAR_FONT);
+        txtServerHost.setPreferredSize(new Dimension(300, 34));
+        txtServerHost.putClientProperty("JTextField.placeholderText", "VD: 127.0.0.1 hoặc 192.168.1.15");
+        formPanel.add(txtServerHost, gbc);
+
+        gbc.gridy = 2;
         JLabel lblUser = new JLabel("Tên đăng nhập / MSSV:");
         lblUser.setFont(UiUtil.TITLE_FONT);
         formPanel.add(lblUser, gbc);
 
-        gbc.gridy = 1;
-        txtUsername = new JTextField("sv01", 20);
+        gbc.gridy = 3;
+        txtUsername = new JTextField(20);
         txtUsername.setFont(UiUtil.REGULAR_FONT);
-        txtUsername.setPreferredSize(new Dimension(280, 36));
+        txtUsername.setPreferredSize(new Dimension(300, 34));
+        txtUsername.putClientProperty("JTextField.placeholderText", "Nhập tên đăng nhập (VD: sv01)");
         formPanel.add(txtUsername, gbc);
 
-        gbc.gridy = 2;
+        gbc.gridy = 4;
         JLabel lblPass = new JLabel("Mật khẩu:");
         lblPass.setFont(UiUtil.TITLE_FONT);
         formPanel.add(lblPass, gbc);
 
-        gbc.gridy = 3;
-        txtPassword = new JPasswordField("123456", 20);
+        gbc.gridy = 5;
+        txtPassword = new JPasswordField(20);
         txtPassword.setFont(UiUtil.REGULAR_FONT);
-        txtPassword.setPreferredSize(new Dimension(280, 36));
+        txtPassword.setPreferredSize(new Dimension(300, 34));
+        txtPassword.putClientProperty("JTextField.placeholderText", "Nhập mật khẩu");
         formPanel.add(txtPassword, gbc);
 
-        gbc.gridy = 4;
+        gbc.gridy = 6;
         JLabel lblServerNode = new JLabel("Cụm Máy Chủ (Server Cluster):");
         lblServerNode.setFont(UiUtil.TITLE_FONT);
         formPanel.add(lblServerNode, gbc);
 
-        gbc.gridy = 5;
+        gbc.gridy = 7;
         String[] serverOptions = {
                 "Server Node 1 (Cổng 9991)",
                 "Server Node 2 (Cổng 9992)",
@@ -92,28 +127,54 @@ public class LoginFrame extends JFrame {
         };
         cmbServerNode = new JComboBox<>(serverOptions);
         cmbServerNode.setFont(UiUtil.REGULAR_FONT);
-        cmbServerNode.setPreferredSize(new Dimension(280, 36));
-        cmbServerNode.setSelectedIndex(0); // Default to Node 1
+        cmbServerNode.setPreferredSize(new Dimension(300, 34));
+        cmbServerNode.setSelectedIndex(ClientConfig.getInstance().getLastNodeIndex());
         formPanel.add(cmbServerNode, gbc);
+
+        gbc.gridy = 8;
+        JPanel optionRow = new JPanel(new BorderLayout());
+        optionRow.setOpaque(false);
+        chkTls = new JCheckBox("Mã hóa TLS/SSL Socket");
+        chkTls.setFont(UiUtil.SMALL_FONT);
+        chkTls.setSelected(ClientConfig.getInstance().isTlsEnabled());
+        optionRow.add(chkTls, BorderLayout.WEST);
+
+        JLabel lblHint = new JLabel("TK mẫu: sv01 / 123456");
+        lblHint.setFont(UiUtil.SMALL_FONT);
+        lblHint.setForeground(Color.GRAY);
+        optionRow.add(lblHint, BorderLayout.EAST);
+        formPanel.add(optionRow, gbc);
 
         mainPanel.add(formPanel, BorderLayout.CENTER);
 
         // Footer & Actions
-        JPanel footerPanel = new JPanel(new BorderLayout(10, 10));
-        footerPanel.setBackground(Color.WHITE);
+        JPanel footerPanel = new JPanel(new BorderLayout(8, 8));
+        footerPanel.setOpaque(false);
+
+        JPanel btnGroup = new JPanel(new GridLayout(2, 1, 6, 8));
+        btnGroup.setOpaque(false);
 
         btnLogin = new JButton("ĐĂNG NHẬP");
         btnLogin.setFont(UiUtil.TITLE_FONT);
         btnLogin.setBackground(UiUtil.PRIMARY_COLOR);
         btnLogin.setForeground(Color.WHITE);
         btnLogin.setFocusPainted(false);
-        btnLogin.setPreferredSize(new Dimension(280, 42));
+        btnLogin.setPreferredSize(new Dimension(300, 40));
         btnLogin.addActionListener(this::handleLogin);
-        footerPanel.add(btnLogin, BorderLayout.NORTH);
+        btnGroup.add(btnLogin);
+
+        btnRemoteAdmin = new JButton("Quản Trị Từ Xa (Java RMI)");
+        btnRemoteAdmin.setFont(UiUtil.REGULAR_FONT);
+        btnRemoteAdmin.setFocusPainted(false);
+        btnRemoteAdmin.setPreferredSize(new Dimension(300, 34));
+        btnRemoteAdmin.addActionListener(e -> openRemoteAdmin());
+        btnGroup.add(btnRemoteAdmin);
+
+        footerPanel.add(btnGroup, BorderLayout.NORTH);
 
         lblStatus = new JLabel("Sẵn sàng kết nối tới máy chủ", SwingConstants.CENTER);
         lblStatus.setFont(UiUtil.SMALL_FONT);
-        lblStatus.setForeground(Color.DARK_GRAY);
+        lblStatus.setForeground(Color.GRAY);
         footerPanel.add(lblStatus, BorderLayout.SOUTH);
 
         mainPanel.add(footerPanel, BorderLayout.SOUTH);
@@ -122,38 +183,57 @@ public class LoginFrame extends JFrame {
         getRootPane().setDefaultButton(btnLogin);
     }
 
+    private void openRemoteAdmin() {
+        String host = txtServerHost.getText().trim();
+        if (host.isEmpty()) {
+            host = ClientConfig.getInstance().getServerHost();
+        }
+        RemoteAdminFrame adminFrame = new RemoteAdminFrame(host, ClientConfig.getInstance().getRmiPort());
+        adminFrame.setVisible(true);
+    }
+
     private void handleLogin(ActionEvent event) {
+        String host = txtServerHost.getText().trim();
         String username = txtUsername.getText().trim();
         String password = new String(txtPassword.getPassword());
         int serverOptionIndex = cmbServerNode.getSelectedIndex();
+        boolean useTls = chkTls.isSelected();
 
+        if (host.isEmpty()) {
+            UiUtil.showWarning(this, "Vui lòng nhập địa chỉ IP / Hostname của Server.", "Thiếu thông tin");
+            return;
+        }
         if (username.isEmpty() || password.isEmpty()) {
             UiUtil.showWarning(this, "Vui lòng nhập đầy đủ tên đăng nhập và mật khẩu.", "Thiếu thông tin");
             return;
         }
 
-        // Disable button during background network request
         btnLogin.setEnabled(false);
         lblStatus.setText("Đang kết nối và xác thực với máy chủ...");
-        lblStatus.setForeground(UiUtil.PRIMARY_COLOR);
+        lblStatus.setForeground(UiUtil.COLOR_ACCENT);
 
-        // Execute network call on background thread (SwingWorker) to keep UI responsive
         SwingWorker<Response, String> worker = new SwingWorker<>() {
             @Override
             protected Response doInBackground() {
-                com.course.client.config.ClientConfig config = com.course.client.config.ClientConfig.getInstance();
+                ClientConfig config = ClientConfig.getInstance();
+                config.setServerHost(host);
+                config.setTlsEnabled(useTls);
+                config.setLastNodeIndex(serverOptionIndex);
 
                 if (serverOptionIndex == 0) {
+                    config.setAutoFailoverMode(false);
                     config.setServerPort(9991);
                     return ClientService.getInstance().login(username, password);
                 } else if (serverOptionIndex == 1) {
+                    config.setAutoFailoverMode(false);
                     config.setServerPort(9992);
                     return ClientService.getInstance().login(username, password);
                 } else if (serverOptionIndex == 3) {
+                    config.setAutoFailoverMode(false);
                     config.setServerPort(9999);
                     return ClientService.getInstance().login(username, password);
                 } else {
-                    // Auto Failover mode: Try Node 1 (9991), if failed then switch to Node 2 (9992)
+                    config.setAutoFailoverMode(true);
                     publish("Đang thử kết nối Server Node 1 (Cổng 9991)...");
                     config.setServerPort(9991);
                     Response resp = ClientService.getInstance().login(username, password);
@@ -178,7 +258,7 @@ public class LoginFrame extends JFrame {
             protected void process(java.util.List<String> chunks) {
                 if (!chunks.isEmpty()) {
                     lblStatus.setText(chunks.get(chunks.size() - 1));
-                    lblStatus.setForeground(UiUtil.PRIMARY_COLOR);
+                    lblStatus.setForeground(UiUtil.COLOR_ACCENT);
                 }
             }
 

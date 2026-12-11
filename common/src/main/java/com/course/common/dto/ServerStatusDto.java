@@ -14,6 +14,11 @@ public class ServerStatusDto implements Serializable {
     private int onlineClientsCount;
     private int maxClients;
     private LocalDateTime startedAt;
+    private String nodeName = "SERVER_NODE_1";
+    private int rmiPort;
+    private boolean rmiRunning;
+    private boolean pgSyncActive;
+    private boolean registrationOpen = true;
 
     public ServerStatusDto() {
     }
@@ -24,6 +29,16 @@ public class ServerStatusDto implements Serializable {
         this.onlineClientsCount = onlineClientsCount;
         this.maxClients = maxClients;
         this.startedAt = startedAt;
+    }
+
+    public ServerStatusDto(boolean running, int port, int onlineClientsCount, int maxClients, LocalDateTime startedAt,
+                           String nodeName, int rmiPort, boolean rmiRunning, boolean pgSyncActive, boolean registrationOpen) {
+        this(running, port, onlineClientsCount, maxClients, startedAt);
+        this.nodeName = nodeName;
+        this.rmiPort = rmiPort;
+        this.rmiRunning = rmiRunning;
+        this.pgSyncActive = pgSyncActive;
+        this.registrationOpen = registrationOpen;
     }
 
     public boolean isRunning() {
@@ -64,5 +79,45 @@ public class ServerStatusDto implements Serializable {
 
     public void setStartedAt(LocalDateTime startedAt) {
         this.startedAt = startedAt;
+    }
+
+    public String getNodeName() {
+        return nodeName;
+    }
+
+    public void setNodeName(String nodeName) {
+        this.nodeName = nodeName;
+    }
+
+    public int getRmiPort() {
+        return rmiPort;
+    }
+
+    public void setRmiPort(int rmiPort) {
+        this.rmiPort = rmiPort;
+    }
+
+    public boolean isRmiRunning() {
+        return rmiRunning;
+    }
+
+    public void setRmiRunning(boolean rmiRunning) {
+        this.rmiRunning = rmiRunning;
+    }
+
+    public boolean isPgSyncActive() {
+        return pgSyncActive;
+    }
+
+    public void setPgSyncActive(boolean pgSyncActive) {
+        this.pgSyncActive = pgSyncActive;
+    }
+
+    public boolean isRegistrationOpen() {
+        return registrationOpen;
+    }
+
+    public void setRegistrationOpen(boolean registrationOpen) {
+        this.registrationOpen = registrationOpen;
     }
 }

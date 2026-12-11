@@ -14,6 +14,15 @@ public final class AppConstants {
     public static final int DEFAULT_PORT = 9999;
     public static final String DEFAULT_HOST = "127.0.0.1";
 
+    public static final int DEFAULT_RMI_PORT_NODE1 = 1099;
+    public static final int DEFAULT_RMI_PORT_NODE2 = 1100;
+    public static final String RMI_ADMIN_SERVICE_NAME = "AdminRemoteService";
+    public static final String RMI_CLUSTER_SERVICE_NAME = "ClusterNodeRemoteService";
+
+    public static final int MAX_FRAME_BYTES = 65536;
+    public static final int MIN_CREDITS = 12;
+    public static final int MAX_CREDITS = 24;
+
     public static final int MAX_PERIOD = 10;
     public static final int MIN_PERIOD = 1;
 

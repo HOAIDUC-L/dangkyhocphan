@@ -2,6 +2,8 @@ package com.course.server.repository;
 
 import com.course.common.dto.SearchCourseRequestDto;
 import com.course.common.model.Course;
+import com.course.common.model.Role;
+import com.course.common.model.User;
 import com.course.server.database.DatabaseManager;
 import com.course.server.exception.DatabaseException;
 
@@ -147,6 +149,99 @@ public class CourseRepository {
             ps.setString(2, courseId);
             return ps.executeUpdate() > 0;
         }
+    }
+
+    public boolean insert(Course course) {
+        String sql = "INSERT INTO courses (course_id, subject_code, course_name, lecturer_name, " +
+                     "day_of_week, start_period, end_period, room, max_slots, remaining_slots, credits) " +
+                     "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+        try (Connection conn = dbManager.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, course.getCourseId());
+            ps.setString(2, course.getSubjectCode());
+            ps.setString(3, course.getCourseName());
+            ps.setString(4, course.getLecturerName());
+            ps.setInt(5, course.getDayOfWeek());
+            ps.setInt(6, course.getStartPeriod());
+            ps.setInt(7, course.getEndPeriod());
+            ps.setString(8, course.getRoom());
+            ps.setInt(9, course.getMaxSlots());
+            ps.setInt(10, course.getRemainingSlots());
+            ps.setInt(11, course.getCredits());
+            return ps.executeUpdate() > 0;
+        } catch (SQLException e) {
+            LOGGER.log(Level.SEVERE, "Error inserting course: " + course.getCourseId(), e);
+            throw new DatabaseException("Lỗi thêm lớp học phần: " + e.getMessage(), e);
+        }
+    }
+
+    public boolean update(Course course) {
+        String sql = "UPDATE courses SET subject_code = ?, course_name = ?, lecturer_name = ?, " +
+                     "day_of_week = ?, start_period = ?, end_period = ?, room = ?, " +
+                     "max_slots = ?, remaining_slots = ?, credits = ? WHERE course_id = ?";
+        try (Connection conn = dbManager.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, course.getSubjectCode());
+            ps.setString(2, course.getCourseName());
+            ps.setString(3, course.getLecturerName());
+            ps.setInt(4, course.getDayOfWeek());
+            ps.setInt(5, course.getStartPeriod());
+            ps.setInt(6, course.getEndPeriod());
+            ps.setString(7, course.getRoom());
+            ps.setInt(8, course.getMaxSlots());
+            ps.setInt(9, course.getRemainingSlots());
+            ps.setInt(10, course.getCredits());
+            ps.setString(11, course.getCourseId());
+            return ps.executeUpdate() > 0;
+        } catch (SQLException e) {
+            LOGGER.log(Level.SEVERE, "Error updating course: " + course.getCourseId(), e);
+            throw new DatabaseException("Lỗi cập nhật lớp học phần: " + e.getMessage(), e);
+        }
+    }
+
+    public boolean delete(String courseId) {
+        String sql = "DELETE FROM courses WHERE course_id = ?";
+        try (Connection conn = dbManager.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, courseId);
+            return ps.executeUpdate() > 0;
+        } catch (SQLException e) {
+            LOGGER.log(Level.SEVERE, "Error deleting course: " + courseId, e);
+            throw new DatabaseException("Lỗi xóa lớp học phần: " + e.getMessage(), e);
+        }
+    }
+
+    public List<User> findEnrolledStudents(String courseId) {
+        String sql = "SELECT u.student_id, u.email, u.username, u.full_name, u.class_name, u.role, u.is_active, e.registered_at " +
+                     "FROM enrollments e " +
+                     "JOIN users u ON e.student_id = u.student_id " +
+                     "WHERE e.course_id = ? " +
+                     "ORDER BY e.registered_at ASC";
+        List<User> list = new ArrayList<>();
+        try (Connection conn = dbManager.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, courseId);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    Timestamp ts = rs.getTimestamp("registered_at");
+                    list.add(new User(
+                            rs.getString("student_id"),
+                            rs.getString("email"),
+                            rs.getString("username"),
+                            null,
+                            rs.getString("full_name"),
+                            rs.getString("class_name"),
+                            Role.fromString(rs.getString("role")),
+                            rs.getBoolean("is_active"),
+                            ts != null ? ts.toLocalDateTime() : null
+                    ));
+                }
+            }
+        } catch (SQLException e) {
+            LOGGER.log(Level.SEVERE, "Error fetching enrolled students for course: " + courseId, e);
+            throw new DatabaseException("Lỗi truy vấn danh sách sinh viên của lớp", e);
+        }
+        return list;
     }
 
     private Course mapRowToCourse(ResultSet rs) throws SQLException {
