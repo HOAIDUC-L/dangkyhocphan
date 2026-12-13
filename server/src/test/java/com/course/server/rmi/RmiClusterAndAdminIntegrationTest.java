@@ -134,4 +134,24 @@ class RmiClusterAndAdminIntegrationTest {
             sessionManager.clearAll();
         }
     }
+
+    @Test
+    @DisplayName("ClusterPeerClient fails fast when a configured peer drops packets (non-routable IP)")
+    void testUnreachablePeerFailsFastWithoutStallingLogin() {
+        com.course.server.config.ServerConfig cfg = com.course.server.config.ServerConfig.getInstance();
+        java.util.List<String> origPeers = cfg.getClusterPeers();
+        String origPeersArg = String.join(",", origPeers);
+        try {
+            // TEST-NET-1 (192.0.2.1) silently drops packets instead of fast ECONNREFUSED
+            cfg.applyCliArgs(new String[]{"--peers=192.0.2.1:1100"});
+            long startMs = System.currentTimeMillis();
+            boolean online = ClusterPeerClient.getInstance().isStudentOnlineOnAnyPeer("SV001");
+            long elapsedMs = System.currentTimeMillis() - startMs;
+
+            assertFalse(online);
+            assertTrue(elapsedMs < 3000, "Unreachable peer check must fail fast (<3s), took " + elapsedMs + "ms");
+        } finally {
+            cfg.applyCliArgs(new String[]{"--peers=" + origPeersArg});
+        }
+    }
 }

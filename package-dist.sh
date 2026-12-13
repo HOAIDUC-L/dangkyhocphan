@@ -15,33 +15,59 @@ mkdir -p "$DIST_DIR"
 cp "$ROOT_DIR/server/target/server-all.jar" "$DIST_DIR/server-all.jar"
 cp "$ROOT_DIR/client/target/client-all.jar" "$DIST_DIR/client-all.jar"
 
-# Windows launcher for Friend Machine (Node 2)
-cat > "$DIST_DIR/1-Chay-Server-Node2.bat" << 'EOF'
-@echo off
-chcp 65001 >nul
+# Windows launcher for Friend Machine (Node 2) - written with CRLF line endings
+python3 - << PYEOF
+from pathlib import Path
+dist = Path("$DIST_DIR")
+
+node2_bat = """@echo off
+title Course Registration Server - NODE 2
 echo ============================================================
 echo   KHOI DONG SERVER NODE 2 (KET NOI DATABASE MAY CHU)
 echo ============================================================
-set /p HOST_A="Nhap IP may chu giu PostgreSQL & Node 1 (Enter = 10.41.172.209): "
-if "%HOST_A%"=="" set HOST_A=10.41.172.209
+echo.
+set "HOST_A="
+set /p "HOST_A=Nhap IP may chu PostgreSQL & Node 1 (Enter = 10.41.172.209): "
+if not defined HOST_A set "HOST_A=10.41.172.209"
+set "HOST_A=%HOST_A: =%"
 
-echo Dang khoi dong SERVER_NODE_2 (TCP 9992 | RMI 1100)...
-echo Nho mo Firewall Windows cho cong 9992 va 1100 neu can!
+echo.
+echo [INFO] Dang khoi dong SERVER_NODE_2...
+echo [INFO] DB Host: %HOST_A%:5432
+echo [INFO] Peer RMI: %HOST_A%:1099
+echo [INFO] Nho bam Allow Access neu Windows Firewall hoi!
+echo.
+
 java -jar "%~dp0server-all.jar" --port=9992 --node=SERVER_NODE_2 --rmi-port=1100 --rmi-host=auto --db-host=%HOST_A% --peers=%HOST_A%:1099
+echo.
+echo [INFO] Server da dung (Exit Code: %ERRORLEVEL%).
 pause
-EOF
+"""
 
-# Windows launcher for Student Client
-cat > "$DIST_DIR/2-Chay-Client-SinhVien.bat" << 'EOF'
-@echo off
+client_bat = """@echo off
+where javaw >nul 2>&1
+if %ERRORLEVEL% NEQ 0 (
+    echo [LOI] Khong tim thay Java 17+. Hay cai JDK 17 tro len!
+    pause
+    exit /b 1
+)
 start "" javaw -jar "%~dp0client-all.jar"
-EOF
+"""
 
-# Windows launcher for Remote Admin RMI Console
-cat > "$DIST_DIR/3-Chay-QuanTri-RMI.bat" << 'EOF'
-@echo off
+admin_bat = """@echo off
+where javaw >nul 2>&1
+if %ERRORLEVEL% NEQ 0 (
+    echo [LOI] Khong tim thay Java 17+. Hay cai JDK 17 tro len!
+    pause
+    exit /b 1
+)
 start "" javaw -cp "%~dp0client-all.jar" com.course.client.RemoteAdminApplication
-EOF
+"""
+
+(dist / "1-Chay-Server-Node2.bat").write_bytes(node2_bat.replace("\\r\\n", "\\n").replace("\\n", "\\r\\n").encode("ascii"))
+(dist / "2-Chay-Client-SinhVien.bat").write_bytes(client_bat.replace("\\r\\n", "\\n").replace("\\n", "\\r\\n").encode("ascii"))
+(dist / "3-Chay-QuanTri-RMI.bat").write_bytes(admin_bat.replace("\\r\\n", "\\n").replace("\\n", "\\r\\n").encode("ascii"))
+PYEOF
 
 # Linux launcher for Node 1
 cat > "$DIST_DIR/start-node1-linux.sh" << 'EOF'

@@ -786,8 +786,25 @@ public class AdminDashboardFrame extends JFrame {
     public static void main(String[] args) {
         ServerConfig.getInstance().applyCliArgs(args);
         SwingUtilities.invokeLater(() -> {
-            AdminDashboardFrame frame = new AdminDashboardFrame();
-            frame.setVisible(true);
+            try {
+                AdminDashboardFrame frame = new AdminDashboardFrame();
+                frame.setVisible(true);
+            } catch (Throwable t) {
+                t.printStackTrace();
+                String dbUrl = ServerConfig.getInstance().getDbUrl();
+                String details = t.getCause() != null ? t.getCause().getMessage() : t.getMessage();
+                JOptionPane.showMessageDialog(null,
+                        "Không thể khởi động Server Dashboard!\n\n" +
+                        "Database URL: " + dbUrl + "\n" +
+                        "Chi tiết lỗi: " + details + "\n\n" +
+                        "Kiểm tra lại:\n" +
+                        "1. IP máy chủ PostgreSQL có đúng không\n" +
+                        "2. Máy chủ PostgreSQL đã mở Firewall cổng 5432 chưa\n" +
+                        "3. Hai máy có đang dùng chung mạng và ping được nhau không",
+                        "Lỗi Khởi Động Server",
+                        JOptionPane.ERROR_MESSAGE);
+                System.exit(1);
+            }
         });
     }
 }
