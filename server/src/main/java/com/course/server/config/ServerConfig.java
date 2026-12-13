@@ -2,10 +2,16 @@ package com.course.server.config;
 
 import com.course.common.constants.AppConstants;
 
+import java.io.File;
+import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.net.Inet4Address;
+import java.net.InetAddress;
+import java.net.NetworkInterface;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Enumeration;
 import java.util.List;
 import java.util.Properties;
 import java.util.logging.Level;
@@ -68,9 +74,30 @@ public class ServerConfig {
             LOGGER.log(Level.SEVERE, "Failed to load application.properties", e);
         }
 
-        this.dbUrl = props.getProperty("db.url", "jdbc:postgresql://localhost:5432/course_registration");
-        this.dbUsername = props.getProperty("db.username", "postgres");
-        this.dbPassword = props.getProperty("db.password", "123456");
+        // Optional external override file next to JAR (server.properties or application.properties)
+        for (String extName : new String[]{"application.properties", "server.properties"}) {
+            File extFile = new File(extName);
+            if (extFile.isFile()) {
+                try (InputStream extIn = new FileInputStream(extFile)) {
+                    props.load(extIn);
+                    LOGGER.info("Loaded external configuration override: " + extFile.getAbsolutePath());
+                } catch (IOException e) {
+                    LOGGER.log(Level.WARNING, "Failed to read external config: " + extName, e);
+                }
+            }
+        }
+
+        String sysDbHost = System.getProperty("db.host");
+        String sysDbUrl = System.getProperty("db.url");
+        if (sysDbUrl != null && !sysDbUrl.isBlank()) {
+            this.dbUrl = sysDbUrl.trim();
+        } else if (sysDbHost != null && !sysDbHost.isBlank()) {
+            this.dbUrl = buildPostgresUrl(sysDbHost.trim());
+        } else {
+            this.dbUrl = props.getProperty("db.url", "jdbc:postgresql://localhost:5432/course_registration");
+        }
+        this.dbUsername = System.getProperty("db.username", props.getProperty("db.username", "postgres"));
+        this.dbPassword = System.getProperty("db.password", props.getProperty("db.password", "123456"));
         this.dbPoolMaxSize = Integer.parseInt(props.getProperty("db.pool.maximum-size", "20"));
         this.dbPoolMinIdle = Integer.parseInt(props.getProperty("db.pool.minimum-idle", "5"));
         this.dbPoolIdleTimeout = Long.parseLong(props.getProperty("db.pool.idle-timeout", "30000"));
@@ -162,7 +189,22 @@ public class ServerConfig {
                     LOGGER.warning("Invalid CLI rmi-port argument: " + arg);
                 }
             } else if (arg.startsWith("--rmi-host=")) {
-                this.rmiHostname = arg.substring("--rmi-host=".length()).trim();
+                String rawHost = arg.substring("--rmi-host=".length()).trim();
+                this.rmiHostname = "auto".equalsIgnoreCase(rawHost) ? detectLanIpv4() : rawHost;
+            } else if (arg.startsWith("--db-host=")) {
+                String dbHost = arg.substring("--db-host=".length()).trim();
+                if (!dbHost.isEmpty()) {
+                    this.dbUrl = buildPostgresUrl(dbHost);
+                }
+            } else if (arg.startsWith("--db-url=")) {
+                String val = arg.substring("--db-url=".length()).trim();
+                if (!val.isEmpty()) {
+                    this.dbUrl = val;
+                }
+            } else if (arg.startsWith("--db-user=")) {
+                this.dbUsername = arg.substring("--db-user=".length()).trim();
+            } else if (arg.startsWith("--db-pass=")) {
+                this.dbPassword = arg.substring("--db-pass=".length()).trim();
             } else if (arg.startsWith("--peers=")) {
                 this.clusterPeersRaw = arg.substring("--peers=".length()).trim();
                 this.peersExplicitlyConfigured = true;
@@ -185,8 +227,53 @@ public class ServerConfig {
                 }
             }
         }
-        LOGGER.info(String.format("Configured Node: %s | TCP Port: %d | RMI: %s (Port: %d) | TLS: %s",
-                this.nodeName, this.serverPort, this.rmiEnabled ? "ON" : "OFF", getRmiPort(), this.tlsEnabled ? "ON" : "OFF"));
+        LOGGER.info(String.format("Configured Node: %s | TCP Port: %d | RMI: %s (Port: %d, Host: %s) | DB: %s | TLS: %s",
+                this.nodeName, this.serverPort, this.rmiEnabled ? "ON" : "OFF", getRmiPort(),
+                (this.rmiHostname != null && !this.rmiHostname.isBlank()) ? this.rmiHostname : "default",
+                this.dbUrl, this.tlsEnabled ? "ON" : "OFF"));
+    }
+
+    static String buildPostgresUrl(String hostOrHostPort) {
+        String clean = hostOrHostPort.trim();
+        if (clean.contains(":")) {
+            return "jdbc:postgresql://" + clean + "/course_registration";
+        }
+        return "jdbc:postgresql://" + clean + ":5432/course_registration";
+    }
+
+    /**
+     * Detects the machine's primary non-loopback LAN IPv4 address for RMI registration.
+     */
+    public static String detectLanIpv4() {
+        String fallback = null;
+        try {
+            Enumeration<NetworkInterface> ifaces = NetworkInterface.getNetworkInterfaces();
+            while (ifaces != null && ifaces.hasMoreElements()) {
+                NetworkInterface iface = ifaces.nextElement();
+                if (!iface.isUp() || iface.isLoopback() || iface.isVirtual()) {
+                    continue;
+                }
+                String name = iface.getName().toLowerCase();
+                boolean likelyVirtual = name.startsWith("docker") || name.startsWith("br-")
+                        || name.startsWith("veth") || name.startsWith("virbr");
+                Enumeration<InetAddress> addrs = iface.getInetAddresses();
+                while (addrs.hasMoreElements()) {
+                    InetAddress addr = addrs.nextElement();
+                    if (addr instanceof Inet4Address && !addr.isLoopbackAddress() && addr.isSiteLocalAddress()) {
+                        String ip = addr.getHostAddress();
+                        if (!likelyVirtual) {
+                            return ip;
+                        }
+                        if (fallback == null) {
+                            fallback = ip;
+                        }
+                    }
+                }
+            }
+        } catch (Exception e) {
+            LOGGER.log(Level.FINE, "Could not auto-detect LAN IPv4: " + e.getMessage());
+        }
+        return fallback != null ? fallback : "127.0.0.1";
     }
 
     private static int deriveDefaultRmiPort(int tcpPort) {

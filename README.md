@@ -16,16 +16,16 @@ Hệ thống mô phỏng cổng thông tin đăng ký tín chỉ học phần đ
   - Cùng trỏ chung vào một CSDL PostgreSQL duy nhất (**Single Source of Truth**).
   - Quản lý hàng trăm phiên kết nối đồng thời thông qua Thread Pool (`ExecutorService`), cơ chế Heartbeat định kỳ (`PING`/`PONG`) và chính sách một phiên duy nhất (**Single-Session Policy**).
 * **Đồng bộ thời gian thực liên Server (Cross-Server Sync qua PostgreSQL LISTEN / NOTIFY)**:
-  - Mỗi Node sở hữu một tiến trình daemon `PostgresNotificationListener` kết nối độc lập tới kênh `course_channel`.
-  - Khi sinh viên ở Node 1 đăng ký hoặc hủy môn thành công, CSDL PostgreSQL phát tín hiệu `pg_notify` ngay trong transaction.
-  - Cả 2 Node lập tức nhận được sự kiện và tự động bắn gói tin TCP Socket `COURSE_UPDATED` xuống tất cả Client đang kết nối tới Node đó mà không cần qua Redis hay Message Broker ngoài.
+  - Mỗi Node sở hữu một tiến trình daemon `PostgresNotificationListener` lắng nghe đồng thời 3 kênh PostgreSQL: `course_channel`, `announcement_channel` và `session_control_channel`.
+  - Khi sinh viên ở Node 1 đăng ký/hủy môn hoặc Admin cập nhật lớp/phát thông báo/đóng mở đợt đăng ký/kick tài khoản, PostgreSQL phát tín hiệu `pg_notify` ngay trong hoặc sau giao dịch.
+  - Cả 2 Node lập tức nhận được sự kiện và tự động đẩy gói tin TCP Socket (`COURSE_UPDATED`, `ANNOUNCEMENT_PUSH`, `REGISTRATION_STATUS_CHANGED`, `FORCE_LOGOUT`) xuống toàn bộ Client đang kết nối mà không cần Redis hay Message Broker ngoài.
 * **Khóa tranh chấp phân tán (Distributed Concurrency Control)**:
   - Bảo vệ số lượng slot học phần bằng giao dịch ACID kết hợp khóa dòng cấp độ CSDL (`SELECT ... FOR UPDATE`).
   - Đảm bảo khi Client ở Node 1 và Client ở Node 2 cùng bấm tranh chấp slot cuối cùng (`remaining_slots = 1`) tại cùng một mili-giây, chỉ đúng 1 sinh viên đăng ký thành công, sinh viên còn lại nhận thông báo hết chỗ. Tuyệt đối không bao giờ xảy ra overbooking hay âm slot.
 * **Client Sinh viên (Swing GUI) & Tự động chuyển vùng (Auto Failover)**:
-  - Giao diện Swing hiện đại (FlatLaf), giao tiếp với Server hoàn toàn bằng JSON UTF-8 framing qua ký tự `\n`.
-  - Có sẵn menu lựa chọn Server Node linh hoạt (Node 1, Node 2 hoặc chế độ **Auto Failover** tự động chuyển vùng sang Node 2 nếu Node 1 gặp sự cố).
-  - Ma trận Thời khóa biểu tuần 10 Tiết $\times$ 7 Ngày trực quan, tính năng xuất Thời khóa biểu ra Excel `.xlsx` chuyên nghiệp bằng Apache POI.
+  - Giao diện Swing hiện đại (FlatLaf hỗ trợ Light/Dark Mode), giao tiếp với Server hoàn toàn bằng JSON UTF-8 framing qua ký tự `\n` (kèm tùy chọn mã hóa TLS/SSL).
+  - Có sẵn menu lựa chọn Server Node linh hoạt (Node 1, Node 2 hoặc chế độ **Auto Failover** tự động chuyển vùng sang Node 2 nếu Node 1 gặp sự cố cả lúc đăng nhập lẫn giữa phiên).
+  - Hỗ trợ kiểm tra giới hạn **12–24 tín chỉ/học kỳ**, đổi mật khẩu, lọc nhanh lớp không trùng lịch, xem ma trận Thời khóa biểu tuần 10 Tiết $\times$ 7 Ngày trực quan và xuất Thời khóa biểu ra Excel `.xlsx` (2 sheet) bằng Apache POI.
 
 ---
 
@@ -81,17 +81,17 @@ Hệ thống mô phỏng cổng thông tin đăng ký tín chỉ học phần đ
 ```text
 course-registration-system/
 ├── pom.xml                                   # Root Maven POM
-├── common/                                   # Module dùng chung (DTO, Model, Protocol)
+├── common/                                   # Module dùng chung (DTO, Model, Protocol, RMI)
 │   ├── pom.xml
 │   └── src/
-│   │   ├── main/java/com/course/common/
-│   │   │   ├── constants/AppConstants.java   # Hằng số hệ thống, RMI port, giới hạn tín chỉ & frame
-│   │   │   ├── protocol/                     # Giao thức truyền tin (Action, ErrorCode, Request, Response)
-│   │   │   ├── model/                        # Thực thể (User, Course, Enrollment, SessionLog, Role)
-│   │   │   ├── dto/                          # Các đối tượng trao đổi dữ liệu JSON & RMI
-│   │   │   ├── rmi/                          # Hợp đồng Java RMI (AdminRemoteService, ClusterNodeRemoteService)
-│   │   │   └── util/                         # JsonUtil, TlsUtil (tạo SSLContext / SocketFactory)
-│   │   └── test/java/...
+│       ├── main/java/com/course/common/
+│       │   ├── constants/AppConstants.java   # Hằng số hệ thống, RMI port, giới hạn tín chỉ & frame
+│       │   ├── protocol/                     # Giao thức truyền tin (Action, ErrorCode, Request, Response)
+│       │   ├── model/                        # Thực thể (User, Course, Enrollment, SessionLog, Role)
+│       │   ├── dto/                          # Các đối tượng trao đổi dữ liệu JSON & RMI
+│       │   ├── rmi/                          # Hợp đồng Java RMI (AdminRemoteService, ClusterNodeRemoteService)
+│       │   └── util/                         # JsonUtil, TlsUtil (tạo SSLContext / SocketFactory)
+│       └── test/java/...
 ├── server/                                   # Module Máy chủ & Admin Dashboard
 │   ├── pom.xml
 │   └── src/
@@ -100,23 +100,26 @@ course-registration-system/
 │       │   │   ├── ServerApplication.java    # Điểm chạy chính (CLI & GUI, khởi động TCP + RMI)
 │       │   │   ├── ServerContext.java        # Ngữ cảnh quản lý vòng đời dịch vụ & RMI
 │       │   │   ├── config/ServerConfig.java  # Đọc application.properties & CLI (--port, --rmi-*, --tls)
+│       │   │   ├── database/DatabaseManager.java # HikariCP Connection Pool
+│       │   │   ├── exception/                # Các ngoại lệ nghiệp vụ (CourseFull, ScheduleConflict, CreditLimit...)
 │       │   │   ├── network/
 │       │   │   │   ├── TcpServer.java        # ServerSocket / SSLServerSocket accept loop & heartbeat
 │       │   │   │   ├── ClientHandler.java    # Giới hạn frame 64 KB, Rate Limiter & điều phối request
 │       │   │   │   ├── ProtocolHandler.java  # Xác thực, phân quyền & định tuyến Request -> Response
 │       │   │   │   └── PostgresNotificationListener.java # Đồng bộ PG LISTEN (3 kênh)
-│       │   │   ├── rmi/                      # RmiServerManager, AdminRemoteServiceImpl, ClusterPeerClient
-│       │   │   ├── session/                  # SessionManager, ClientSession (bảo toàn KICKED/LOGOUT)
-│       │   │   ├── database/DatabaseManager.java # HikariCP Connection Pool
-│       │   │   ├── repository/               # UserRepository, CourseRepository, SessionLogRepository, SettingsRepository
+│       │   │   ├── repository/               # User, Course, Enrollment, SessionLog, SettingsRepository
+│       │   │   ├── rmi/                      # RmiServerManager, AdminRemoteServiceImpl, ClusterNodeRemoteServiceImpl, ClusterPeerClient
 │       │   │   ├── service/                  # AuthService, CourseService, EnrollmentService, AdminService, BroadcastService
+│       │   │   ├── session/                  # SessionManager, ClientSession (bảo toàn KICKED/LOGOUT)
 │       │   │   └── ui/
 │       │   │       ├── AdminDashboardFrame.java # Bảng điều khiển Admin 5 tab + Light/Dark Theme
 │       │   │       ├── AdminCoursesPanel.java   # Tab CRUD học phần & xem DS sinh viên
 │       │   │       ├── AdminUsersPanel.java     # Tab tìm kiếm & khóa/mở tài khoản
 │       │   │       └── ServerLogAppender.java   # Bộ thu log có lọc mức độ & từ khóa
-│       │   └── resources/application.properties
-│       └── test/java/...                     # Race condition, RMI cluster, Rate limiter, SQL compatibility
+│       │   └── resources/
+│       │       ├── application.properties
+│       │       └── application-example.properties
+│       └── test/java/...                     # Race condition, Credit limit, RMI cluster, Rate limiter, SQL compatibility
 ├── client/                                   # Module Máy trạm Sinh viên & Remote Admin RMI
 │   ├── pom.xml
 │   └── src/
@@ -129,24 +132,30 @@ course-registration-system/
 │       │   │   │   ├── ClientSocketManager.java # Socket / SSLSocket & Dedicated Reader Thread
 │       │   │   │   └── ServerPushListener.java  # Callback sự kiện đẩy từ máy chủ
 │       │   │   ├── service/                  # ClientService (hỗ trợ Auto Failover), ScheduleExcelExporter
+│       │   │   ├── state/ClientState.java    # Lưu trạng thái user, cache học phần & số tín chỉ trên Client
 │       │   │   └── ui/
 │       │   │       ├── LoginFrame.java       # Đăng nhập (nhập Host/IP, chọn Node, TLS, mở Remote Admin)
 │       │   │       ├── MainFrame.java        # Cổng sinh viên (badge trạng thái, đổi MK, Light/Dark, Failover)
 │       │   │       ├── CoursePanel.java      # Tìm kiếm (Enter), sắp xếp cột, lọc nhanh & cảnh báo trùng lịch
 │       │   │       ├── MyEnrollmentsPanel.java # Môn đã ĐK, hủy môn & xuất Excel nền (SwingWorker)
 │       │   │       ├── ScheduleMatrixPanel.java # Ma trận Thời khóa biểu 10x7 trực quan
-│       │   │       └── RemoteAdminFrame.java # Giao diện Quản trị từ xa hoàn toàn qua Java RMI
+│       │   │       ├── RemoteAdminFrame.java # Giao diện Quản trị từ xa hoàn toàn qua Java RMI
+│       │   │       └── util/UiUtil.java      # Tiện ích giao diện FlatLaf Light/Dark & thông báo
 │       │   └── resources/application.properties
 │       └── test/java/...
 ├── database/                                 # Kịch bản cơ sở dữ liệu
-│   ├── schema.sql                            # DDL tạo bảng, ràng buộc và chỉ mục
-│   ├── seed.sql                              # Dữ liệu tài khoản & môn học mẫu
+│   ├── schema.sql                            # DDL tạo 5 bảng, ràng buộc và chỉ mục
+│   ├── seed.sql                              # Dữ liệu tài khoản, môn học & system_settings mẫu
 │   └── test-data.sql                         # Dữ liệu kịch bản kiểm thử nâng cao
-├── docs/                                     # Tài liệu thiết kế chi tiết
+├── docs/                                     # Tài liệu thiết kế & hình ảnh kiến trúc
 │   ├── architecture.md
 │   ├── protocol.md
 │   ├── database.md
-│   └── test-scenarios.md
+│   ├── test-scenarios.md
+│   └── images/
+│       ├── hinh-giao-thuc-tcp-7-tang.jpg
+│       └── hinh-mo-hinh-hinh-sao-client-server.jpg
+├── package-dist.sh                           # Script đóng gói shaded JAR (server-all.jar, client-all.jar) ra dist/
 └── README.md
 ```
 
@@ -233,12 +242,17 @@ keytool -genkeypair -alias server-tls -keyalg RSA -keysize 2048 -storetype PKCS1
 ```
 Sau đó cấu hình `server.tls.enabled=true`, `server.tls.keystore-path=server-keystore.p12`, `server.tls.keystore-password=changeit` (hoặc truyền `--tls=true`) và tích chọn **Mã hóa TLS/SSL Socket** trên `LoginFrame`.
 
-### Bước 3: Biên dịch và Cài đặt vào Local Maven Repository
+### Bước 3: Biên dịch, Chạy kiểm thử và Đóng gói
 Tại thư mục gốc dự án:
 ```bash
 mvn clean install
 ```
-*(Bắt buộc dùng `mvn clean install` thay vì `mvn clean package` để cài đặt module `common` mới nhất vào `~/.m2/repository`, giúp các lệnh `mvn -pl server exec:java` và `mvn -pl client exec:java` nạp đúng phiên bản mới).*
+*(Dùng `mvn clean install` để biên dịch toàn bộ 3 module, chạy bộ kiểm thử JUnit 5 và cài đặt module `common` mới nhất vào `~/.m2/repository`, giúp các lệnh `mvn -pl server exec:java` và `mvn -pl client exec:java` nạp đúng phiên bản mới. Nếu chỉ muốn chạy test nhanh: `mvn test`, hoặc theo module: `mvn -pl server -am test` — lưu ý các bài test có kết nối DB như `ConcurrencyRaceConditionTest` yêu cầu PostgreSQL đã khởi tạo sẵn).*
+
+*(Tùy chọn) Để đóng gói bộ **shaded JAR** (`server-all.jar`, `client-all.jar`) kèm script khởi chạy Linux/Windows vào thư mục `dist/` để chạy trực tiếp bằng `java -jar` mà không cần Maven trên máy đích:*
+```bash
+./package-dist.sh
+```
 
 ---
 
@@ -349,9 +363,14 @@ mvn -pl client exec:java -Dexec.mainClass="com.course.client.RemoteAdminApplicat
 3. Thử đăng nhập trùng tài khoản `sv01` ở Node 2 khi `sv01` đang online tại Node 1 $\rightarrow$ bị từ chối nhờ kiểm tra RMI xuyên Node.
 
 ### Kịch bản 8: Đóng/Mở Đợt Đăng Ký, Lọc Nhanh & Live Auto Failover
-1. Trên Admin Dashboard hoặc Remote Admin RMI, bấm **[Đợt ĐK: ĐANG MỞ]** để chuyển sang **ĐÃ ĐÓNG** $\rightarrow$ toàn bộ Client tự động cập nhật badge `Đợt ĐK: ĐÃ ĐÓNG` và từ chối đăng ký/hủy mới (`REGISTRATION_CLOSED`).
-2. Trên tab **Đăng Ký Học Phần**, bật bộ lọc **Chỉ lớp còn chỗ** / **Không trùng lịch TKB** và quan sát cột **Trạng thái** (`✓ Đã ĐK`, `⚠ Trùng lịch`).
+1. Trên Admin Dashboard hoặc Remote Admin RMI, bấm **[Đợt ĐK: ĐANG MỞ]** để chuyển sang **ĐÃ ĐÓNG** $\rightarrow$ toàn bộ Client tự động cập nhật badge `Đợt ĐK: ĐÃ ĐÓNG (Chỉ xem)` và từ chối đăng ký/hủy mới (`REGISTRATION_CLOSED`).
+2. Trên tab **Đăng Ký Học Phần**, bật bộ lọc **Chỉ lớp còn chỗ** / **Không trùng lịch TKB** và quan sát cột **Trạng thái** (`Đã ĐK`, `Trùng môn`, `Trùng lịch`, `Có thể ĐK`).
 3. Chọn chế độ **Auto Failover** lúc đăng nhập; khi đang ở màn hình chính mà Node 1 tắt đột ngột, Client tự động chuyển vùng sang Node 2 mà không phải đăng nhập lại thủ công.
+
+### Kịch bản 9: Kiểm soát Tín chỉ (12–24 TC), Đổi mật khẩu & Bảo vệ Rate Limit
+1. Khi sinh viên đăng ký vượt quá **24 tín chỉ** trong học kỳ, cả phía Client (`CoursePanel`) và Server (`EnrollmentService`) đều từ chối với thông báo giới hạn tín chỉ (`CREDIT_LIMIT_EXCEEDED`); dưới **12 tín chỉ**, thanh tiến độ trên header và khi xuất Excel sẽ hiển thị cảnh báo chưa đạt mức tối thiểu.
+2. Trên `MainFrame`, sinh viên bấm **[Đổi mật khẩu]** $\rightarrow$ Server xác thực mật khẩu cũ và băm mật khẩu mới bằng BCrypt Cost 12.
+3. Trên mỗi kết nối TCP, `ClientHandler` giới hạn tối đa **60 request / 10 giây** (mặc định, miễn trừ `PING`) và frame tối đa **64 KB**, trả về `RATE_LIMIT_EXCEEDED` hoặc `INVALID_REQUEST` nếu vi phạm.
 
 ---
 
@@ -377,7 +396,7 @@ Nếu bạn chạy Server trên 1 máy (Ubuntu) và Client trên 1 máy khác (W
    ```
 4. **Trên máy Client (Windows):**
    - Bạn có thể nhập trực tiếp IP `192.168.1.15` vào ô **Địa chỉ Server (Host / IP)** ngay trên màn hình đăng nhập `LoginFrame` (hoặc đặt mặc định trong `client/src/main/resources/application.properties`).
-4. **Lưu ý về Wi-Fi trường học / công cộng (AP Isolation):**
+5. **Lưu ý về Wi-Fi trường học / công cộng (AP Isolation):**
    - Một số router Wi-Fi trường học bật tính năng cách ly thiết bị (*Client Isolation*), khiến 2 laptop không ping thấy nhau.
    - **Khắc phục:** Hãy bật **Điểm phát sóng di động (Mobile Hotspot từ điện thoại)**, cho cả máy Ubuntu và máy Windows cùng kết nối vào mạng Wi-Fi đó để kiểm thử thông suốt 100%.
 
@@ -389,3 +408,4 @@ Nếu bạn chạy Server trên 1 máy (Ubuntu) và Client trên 1 máy khác (W
 * [Đặc tả Giao thức JSON TCP Socket](docs/protocol.md)
 * [Từ điển Dữ liệu CSDL PostgreSQL](docs/database.md)
 * [Quy trình Kiểm thử Chi tiết](docs/test-scenarios.md)
+* Hình minh họa sơ đồ mạng: [Giao thức TCP 7 tầng](docs/images/hinh-giao-thuc-tcp-7-tang.jpg) | [Mô hình hình sao Client–Server](docs/images/hinh-mo-hinh-hinh-sao-client-server.jpg)
